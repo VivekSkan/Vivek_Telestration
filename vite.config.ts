@@ -7,7 +7,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 const base = process.env.BASE_PATH ?? '/Vivek_Telestrations/';
 
 export default defineConfig({
-  base,
+  base: '/Vivek_Telestrations/',
   plugins: [
     react(),
     VitePWA({
