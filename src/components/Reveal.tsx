@@ -29,14 +29,16 @@ export function Reveal({ round, pages, speed, onSpeed, onClose }: Props) {
   const page = idx < n ? pages[idx] : null;
   const strokes = useMemo(() => page?.strokes ?? [], [page]);
 
+  // While paused, browsing shows each page finished; pass { play: true } to animate (and resume).
   const go = useCallback(
-    (to: number) => {
+    (to: number, opts?: { play?: boolean }) => {
       setIdx(Math.min(n, Math.max(0, to)));
       setAnimDone(false);
-      setSkipKey(0);
       setRunKey((k) => k + 1);
+      if (opts?.play) setAuto(true);
+      else if (!auto) setSkipKey((k) => k + 1);
     },
-    [n],
+    [n, auto],
   );
 
   // Autoplay: after a page finishes animating, hold briefly then advance.
@@ -85,6 +87,7 @@ export function Reveal({ round, pages, speed, onSpeed, onClose }: Props) {
           <ReplayCanvas
             strokes={strokes}
             speed={speed}
+            paused={!auto}
             runKey={runKey}
             skipKey={skipKey}
             onDone={() => setAnimDone(true)}
@@ -121,7 +124,7 @@ export function Reveal({ round, pages, speed, onSpeed, onClose }: Props) {
         </button>
         {page && (
           <>
-            <button className="btn ghost" onClick={() => go(idx)}>
+            <button className="btn ghost" onClick={() => go(idx, { play: true })}>
               Replay
             </button>
             <button className="btn ghost" onClick={() => setSkipKey((k) => k + 1)} disabled={animDone}>
@@ -132,10 +135,7 @@ export function Reveal({ round, pages, speed, onSpeed, onClose }: Props) {
         {!page && (
           <button
             className="btn ghost"
-            onClick={() => {
-              go(0);
-              setAuto(true);
-            }}
+            onClick={() => go(0, { play: true })}
           >
             Watch again
           </button>

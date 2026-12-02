@@ -7,15 +7,16 @@ import type { Stroke } from '../lib/types';
 interface Props {
   strokes: Stroke[];
   speed: number;
+  paused: boolean;
   /** Change to restart the animation from the beginning. */
   runKey: number;
-  /** Change to jump straight to the finished page. */
+  /** Increment to jump straight to the finished page. */
   skipKey: number;
   onDone: () => void;
 }
 
-/** Replays recorded strokes with the same renderer used for drawing. */
-export function ReplayCanvas({ strokes, speed, runKey, skipKey, onDone }: Props) {
+/** Replays recorded strokes with the same renderer used for drawing. Pausing freezes the animation in place. */
+export function ReplayCanvas({ strokes, speed, paused, runKey, skipKey, onDone }: Props) {
   const { ref: boxRef, size } = useFit(4 / 3);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const timeline = useMemo(() => buildTimeline(strokes), [strokes]);
@@ -23,21 +24,28 @@ export function ReplayCanvas({ strokes, speed, runKey, skipKey, onDone }: Props)
   done.current = onDone;
   const raf = useRef(0);
   const finished = useRef(false);
+  const elapsed = useRef(0); // animation time in ms, preserved across pause/resume and speed changes
+  const lastSkip = useRef(skipKey);
 
-  const paintFinal = () => {
-    if (canvasRef.current) drawAll(canvasRef.current.getContext('2d')!, timeline.strokes);
-  };
+  const ctx = () => canvasRef.current!.getContext('2d')!;
 
+  // Reset to the first frame whenever the page changes or a replay is requested.
   useEffect(() => {
+    elapsed.current = 0;
     finished.current = false;
-    const c = canvasRef.current;
-    if (!c) return;
-    const ctx = c.getContext('2d')!;
-    const start = performance.now();
+    drawAll(ctx(), timeline.strokes, 0);
+  }, [timeline, runKey]);
+
+  // Advance the animation while not paused.
+  useEffect(() => {
+    if (paused || finished.current) return;
+    let last = performance.now();
     const tick = () => {
-      const cursor = (performance.now() - start) * speed;
-      drawAll(ctx, timeline.strokes, cursor);
-      if (cursor >= timeline.duration) {
+      const now = performance.now();
+      elapsed.current += Math.max(0, now - last) * speed;
+      last = now;
+      drawAll(ctx(), timeline.strokes, elapsed.current);
+      if (elapsed.current >= timeline.duration) {
         finished.current = true;
         done.current();
         return;
@@ -46,18 +54,20 @@ export function ReplayCanvas({ strokes, speed, runKey, skipKey, onDone }: Props)
     };
     raf.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf.current);
-  }, [timeline, speed, runKey]);
+  }, [timeline, speed, runKey, paused]);
 
+  // Skip: show the finished page immediately.
   useEffect(() => {
-    if (skipKey === 0) return;
+    if (skipKey === lastSkip.current) return;
+    lastSkip.current = skipKey;
     cancelAnimationFrame(raf.current);
-    paintFinal();
+    elapsed.current = timeline.duration;
+    drawAll(ctx(), timeline.strokes);
     if (!finished.current) {
       finished.current = true;
       done.current();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skipKey]);
+  }, [skipKey, timeline]);
 
   return (
     <div ref={boxRef} className="canvas-box">
