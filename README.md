@@ -13,11 +13,11 @@ npm run build      # type-check + production build into dist/
 
 ## Deploy to GitHub Pages
 
-1. Create a GitHub repo named **Vivek_Telestrations** and push this project to the `main` branch.
+1. Create a GitHub repo named **Vivek_Telestration** and push this project to the `main` branch.
 2. In the repo go to **Settings > Pages** and set **Source** to **GitHub Actions**.
-3. Each push to `main` builds and deploys. The app will be at `https://<your-username>.github.io/Vivek_Telestrations/`.
+3. Each push to `main` builds and deploys. The app will be at `https://<your-username>.github.io/Vivek_Telestration/`.
 
-If you name the repo something else, change the default in `vite.config.ts` (`base`) and the two paths in `index.html`, or build with `BASE_PATH=/your-repo/ npm run build`.
+If you name the repo something else, change `base` in `vite.config.ts` to `'/your-repo-name/'`. It must match the repo name exactly (case-sensitive).
 
 ## Install on a device (optional)
 

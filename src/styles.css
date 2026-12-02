@@ -167,7 +167,7 @@ p { margin: 0; line-height: 1.4; }
 .ref-panel img { position: absolute; inset: 0.35rem; width: calc(100% - 0.7rem); height: calc(100% - 0.7rem); object-fit: contain; }
 
 .stage { grid-area: stage; min-height: 0; position: relative; display: flex; }
-.canvas-box { flex: 1; min-height: 0; min-width: 0; width: 100%; height: 100%; display: grid; place-items: center; }
+.canvas-box { flex: 1; align-self: stretch; min-height: 0; min-width: 0; display: grid; place-items: center; overflow: hidden; }
 .paper { background: #fff; border-radius: 14px; touch-action: none; display: block; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
 .toast { position: absolute; top: 0.6rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 0.6rem 1rem; border-radius: 12px; font-weight: 700; text-align: center; max-width: 90%; }
 
@@ -175,7 +175,7 @@ p { margin: 0; line-height: 1.4; }
 
 /* ---------- reveal ---------- */
 .reveal {
-  height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 0.5rem;
+  height: 100dvh; width: 100%; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 0.5rem;
   padding: max(0.8rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(0.8rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   background: var(--night);
 }
@@ -185,7 +185,7 @@ p { margin: 0; line-height: 1.4; }
 .reveal-who span { font-size: clamp(1rem, 3vw, 1.6rem); color: var(--sun); font-weight: 800; }
 .reveal-pos { font-size: clamp(1rem, 3vw, 1.6rem); opacity: 0.8; font-weight: 700; }
 .early-note { color: var(--mint); font-weight: 700; }
-.reveal-stage { min-height: 0; display: flex; }
+.reveal-stage { min-height: 0; min-width: 0; display: flex; }
 .summary { flex: 1; display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: center; min-height: 0; overflow: auto; }
 .summary figure { margin: 0; flex: 1 1 280px; max-width: 48%; display: grid; gap: 0.5rem; justify-items: center; }
 .summary img { width: 100%; max-height: 62dvh; object-fit: contain; background: #fff; border-radius: 14px; }
@@ -198,3 +198,9 @@ p { margin: 0; line-height: 1.4; }
 }
 .reveal-tools select option { color: var(--ink); }
 .reveal-tools .btn.primary { box-shadow: none; }
+
+/* Pin reveal rows explicitly so the optional early-end note can't shift the stage into an auto row. */
+.reveal-head { grid-row: 1; }
+.early-note { grid-row: 2; }
+.reveal-stage { grid-row: 3; }
+.reveal-tools { grid-row: 4; }

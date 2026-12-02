@@ -2,9 +2,8 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// GitHub Pages serves a project site from /<repo-name>/.
-// If your repo has a different name, set BASE_PATH (e.g. BASE_PATH=/my-repo/ npm run build).
-const base = process.env.BASE_PATH ?? '/Vivek_Telestrations/';
+// GitHub Pages serves a project site from /<repo-name>/. This must match the repo name exactly.
+const base = '/Vivek_Telestration/';
 
 export default defineConfig({
   base: '/Vivek_Telestration/',

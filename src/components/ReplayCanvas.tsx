@@ -66,7 +66,7 @@ export function ReplayCanvas({ strokes, speed, runKey, skipKey, onDone }: Props)
         className="paper"
         width={LOGICAL_W}
         height={LOGICAL_H}
-        style={{ width: size.w || undefined, height: size.h || undefined }}
+        style={{ width: size.w || 1, height: size.h || 1 }}
       />
     </div>
   );
