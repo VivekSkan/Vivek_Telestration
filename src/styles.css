@@ -134,22 +134,16 @@ p { margin: 0; line-height: 1.4; }
 
 /* ---------- active turn ---------- */
 .turn {
+  --pad: 0.6rem;
   height: 100dvh; display: grid; gap: 0.5rem;
-  padding: max(0.6rem, env(safe-area-inset-top)) max(0.6rem, env(safe-area-inset-right)) max(0.6rem, env(safe-area-inset-bottom)) max(0.6rem, env(safe-area-inset-left));
+  padding: max(var(--pad), env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right)) max(var(--pad), env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas: 'bar' 'stage' 'tools';
 }
 .turn.has-ref {
-  grid-template-rows: auto minmax(0, 24dvh) minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 22dvh) minmax(0, 1fr) auto;
   grid-template-areas: 'bar' 'ref' 'stage' 'tools';
-}
-@media (orientation: landscape) {
-  .turn.has-ref {
-    grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas: 'bar bar' 'ref stage' 'tools tools';
-  }
 }
 .turn-bar { grid-area: bar; display: flex; align-items: center; gap: 0.75rem; }
 .turn-who { display: grid; line-height: 1.1; }
@@ -163,15 +157,50 @@ p { margin: 0; line-height: 1.4; }
 @keyframes pulse { to { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .timer.urgent { animation: none; } }
 
-.ref-panel { grid-area: ref; min-height: 0; position: relative; overflow: hidden; background: #fff; border-radius: 14px; }
+.ref-panel {
+  grid-area: ref; min-height: 0; position: relative; overflow: hidden; display: block; width: 100%; padding: 0;
+  background: #fff; border: 0; border-radius: 14px; cursor: zoom-in; font: inherit; touch-action: manipulation;
+}
 .ref-panel img { position: absolute; inset: 0.35rem; width: calc(100% - 0.7rem); height: calc(100% - 0.7rem); object-fit: contain; }
+.zoom-tag {
+  position: absolute; right: 0.4rem; bottom: 0.4rem; font-size: 0.75rem; font-weight: 800;
+  background: rgba(15, 27, 61, 0.78); color: #fff; padding: 0.15rem 0.5rem; border-radius: 999px;
+}
+.lightbox { cursor: zoom-out; }
+.lightbox img { max-width: 94vw; max-height: 88dvh; background: #fff; border-radius: 14px; }
 
-.stage { grid-area: stage; min-height: 0; position: relative; display: flex; }
+/* Portrait: use the full screen width for the page. */
+.turn .stage { grid-area: stage; min-height: 0; position: relative; display: flex; margin-inline: calc(-1 * var(--pad)); }
+.turn .paper { border-radius: 0; box-shadow: none; }
+
+.stage { min-height: 0; position: relative; display: flex; }
 .canvas-box { flex: 1; align-self: stretch; min-height: 0; min-width: 0; display: grid; place-items: center; overflow: hidden; }
 .paper { background: #fff; border-radius: 14px; touch-action: none; display: block; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
-.toast { position: absolute; top: 0.6rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 0.6rem 1rem; border-radius: 12px; font-weight: 700; text-align: center; max-width: 90%; }
+.toast { position: absolute; top: 0.6rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 0.6rem 1rem; border-radius: 12px; font-weight: 700; text-align: center; max-width: 90%; z-index: 2; }
 
 .tools { grid-area: tools; display: flex; gap: 0.6rem; justify-content: center; }
+
+/* Landscape: timer and previous page on the left, controls on the right, page uses the full height. */
+@media (orientation: landscape) {
+  .turn {
+    --pad: 0.5rem;
+    --side: clamp(112px, 14vw, 150px);
+    grid-template-columns: var(--side) minmax(0, 1fr) var(--side);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'bar stage tools' 'ref stage tools';
+    align-items: start;
+  }
+  .turn.has-ref { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'bar stage tools' 'ref stage tools'; }
+  .turn .stage { margin-inline: 0; align-self: stretch; }
+  .turn .paper { border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
+  .turn-bar { flex-direction: column; align-items: stretch; gap: 0.4rem; }
+  .turn-bar .timer { order: -1; font-size: 2.2rem; padding: 0.25rem 0.5rem; }
+  .turn-hint { display: none; }
+  .ref-panel { aspect-ratio: 4 / 3; height: auto; }
+  .tools { flex-direction: column; justify-content: flex-start; align-self: stretch; }
+  .tools .btn { width: 100%; }
+  .tools .btn.go { margin-top: auto; min-height: 72px; }
+}
 
 /* ---------- reveal ---------- */
 .reveal {

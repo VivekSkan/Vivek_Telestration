@@ -28,6 +28,7 @@ export function Turn({ type, name, prefs, refUrl, onSubmit }: Props) {
   const [deadline, setDeadline] = useState(() => Date.now() + secs * 1000);
   const [notice, setNotice] = useState('');
   const [count, setCount] = useState(0);
+  const [zoom, setZoom] = useState(false);
   const locked = useRef(false);
 
   const submit = (reason: 'done' | 'timeout') => {
@@ -79,9 +80,10 @@ export function Turn({ type, name, prefs, refUrl, onSubmit }: Props) {
       </header>
 
       {refUrl && (
-        <aside className="ref-panel">
+        <button className="ref-panel" onClick={() => setZoom(true)} aria-label="Enlarge the page to work from">
           <img src={refUrl} alt="The page to work from" draggable={false} />
-        </aside>
+          <span className="zoom-tag">Tap to enlarge</span>
+        </button>
       )}
 
       <section className="stage">
@@ -100,6 +102,12 @@ export function Turn({ type, name, prefs, refUrl, onSubmit }: Props) {
           Done
         </button>
       </footer>
+
+      {zoom && refUrl && (
+        <div className="modal-back lightbox" role="dialog" aria-modal="true" onClick={() => setZoom(false)}>
+          <img src={refUrl} alt="The page to work from, enlarged" draggable={false} />
+        </div>
+      )}
     </main>
   );
 }
