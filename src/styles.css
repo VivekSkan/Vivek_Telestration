@@ -215,11 +215,16 @@ p { margin: 0; line-height: 1.4; }
 .reveal-pos { font-size: clamp(1rem, 3vw, 1.6rem); opacity: 0.8; font-weight: 700; }
 .early-note { color: var(--mint); font-weight: 700; }
 .reveal-stage { min-height: 0; min-width: 0; display: flex; }
-.summary { flex: 1; display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: center; min-height: 0; overflow: auto; }
-.summary figure { margin: 0; flex: 1 1 280px; max-width: 48%; display: grid; gap: 0.5rem; justify-items: center; }
-.summary img { width: 100%; max-height: 62dvh; object-fit: contain; background: #fff; border-radius: 14px; }
-.summary figcaption { font-size: clamp(1rem, 2.6vw, 1.5rem); }
-@media (max-width: 640px) and (orientation: portrait) { .summary figure { max-width: 100%; } }
+.summary {
+  flex: 1; min-height: 0; min-width: 0; overflow: hidden; display: grid; gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+@media (orientation: landscape) {
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+}
+.summary figure { margin: 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 0.4rem; }
+.summary img { flex: 1 1 0; min-height: 0; width: 100%; object-fit: contain; background: #fff; border-radius: 14px; }
+.summary figcaption { font-size: clamp(1rem, 2.6vw, 1.5rem); flex: none; }
 .reveal-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; align-items: center; }
 .reveal-tools select {
   font: inherit; font-weight: 800; min-height: 52px; border-radius: 16px; border: 0; padding: 0 0.8rem;
