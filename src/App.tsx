@@ -5,6 +5,7 @@ import { Home } from './components/Home';
 import { NameStep } from './components/NameStep';
 import { ReadyStep } from './components/ReadyStep';
 import { Reveal } from './components/Reveal';
+import { RevealGate } from './components/RevealGate';
 import { Turn, type Submission } from './components/Turn';
 import { useObjectUrl, useWakeLock } from './lib/hooks';
 import { loadPrefs, savePrefs } from './lib/prefs';
@@ -22,6 +23,7 @@ type Screen =
   | { k: 'active'; name: string }
   | { k: 'saving' }
   | { k: 'error'; msg: string }
+  | { k: 'revealGate' }
   | { k: 'reveal' };
 
 export default function App() {
@@ -49,7 +51,8 @@ export default function App() {
     savePrefs(p);
   };
 
-  const openReveal = useCallback(async (roundId: string) => {
+  // gate = true shows the "Round complete" hand-off screen first; false opens the reveal directly.
+  const openReveal = useCallback(async (roundId: string, gate = false) => {
     const [pages, g] = await Promise.all([store.listContributions(roundId), store.currentGame()]);
     const round = g ? (await store.listRounds(g.id)).find((r) => r.id === roundId) : undefined;
     if (!round || pages.length === 0) {
@@ -57,8 +60,14 @@ export default function App() {
       return;
     }
     setRevealData({ round, pages });
-    await store.setMeta('revealRoundId', roundId);
-    setScreen({ k: 'reveal' });
+    if (gate) {
+      await store.setMeta('revealGateRoundId', roundId);
+      setScreen({ k: 'revealGate' });
+    } else {
+      await store.setMeta('revealGateRoundId', null);
+      await store.setMeta('revealRoundId', roundId);
+      setScreen({ k: 'reveal' });
+    }
   }, []);
 
   // Boot: restore the game. Any turn that was mid-flight is discarded and we return to the gate.
@@ -77,6 +86,8 @@ export default function App() {
           setTurnTypes(cs.map((c) => c.type));
           return setScreen({ k: 'gate' });
         }
+        const gateId = await store.getMeta<string | null>('revealGateRoundId');
+        if (gateId && rs.some((r) => r.id === gateId && r.status === 'complete')) return openReveal(gateId, true);
         const revealId = await store.getMeta<string | null>('revealRoundId');
         if (revealId && rs.some((r) => r.id === revealId && r.status === 'complete')) return openReveal(revealId);
         setScreen({ k: 'home' });
@@ -152,7 +163,7 @@ export default function App() {
       setTurnTypes((t) => [...t, type]);
       if (after) {
         setRounds((rs) => rs.map((r) => (r.id === after.id ? after : r)));
-        await openReveal(after.id);
+        await openReveal(after.id, true);
       } else {
         setScreen({ k: 'gate' });
       }
@@ -167,7 +178,7 @@ export default function App() {
     const done: Round = { ...active, status: 'complete', endedEarly: true, playerCount: turnTypes.length };
     await store.updateRound(done);
     setRounds((rs) => rs.map((r) => (r.id === done.id ? done : r)));
-    await openReveal(done.id);
+    await openReveal(done.id, true);
   };
 
   const discardRound = async () => {
@@ -218,7 +229,7 @@ export default function App() {
           onUpdate={update}
           onPrefs={setPrefs}
           onStart={startRound}
-          onReveal={openReveal}
+          onReveal={(id) => openReveal(id)}
           onNewGame={newGame}
         />
       );
@@ -244,6 +255,7 @@ export default function App() {
           name={screen.name}
           prefs={prefs}
           refUrl={refUrl}
+          reviewSecs={refBlob ? prefs.reviewSecs : null}
           onReady={() => setScreen({ k: 'active', name: screen.name })}
           onChangeName={() => setScreen({ k: 'name' })}
         />
@@ -259,6 +271,8 @@ export default function App() {
           onSubmit={(s) => submit(screen.name, s)}
         />
       );
+    case 'revealGate':
+      return revealData ? <RevealGate round={revealData.round} onReveal={() => openReveal(revealData.round.id)} /> : null;
     case 'reveal':
       return revealData ? (
         <Reveal

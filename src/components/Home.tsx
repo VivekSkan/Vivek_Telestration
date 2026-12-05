@@ -125,6 +125,8 @@ export function Home({ prefs, rounds, hasGame, updateReady, onUpdate, onPrefs, o
           <Stepper label="Write" value={prefs.writeSecs} unit="s" step={5} min={5} max={300} onChange={(v) => set({ writeSecs: v })} />
           <Stepper label="Draw" value={prefs.drawSecs} unit="s" step={5} min={5} max={300} onChange={(v) => set({ drawSecs: v })} />
           <Stepper label="Guess" value={prefs.guessSecs} unit="s" step={5} min={5} max={300} onChange={(v) => set({ guessSecs: v })} />
+          <Stepper label="Review" value={prefs.reviewSecs} unit="s" step={5} min={5} max={300} onChange={(v) => set({ reviewSecs: v })} />
+          <p className="seq">Review is how long a player can study the previous page before their turn starts on its own.</p>
           <h2>Reveal replay speed</h2>
           <div className="chips">
             {SPEEDS.map((s) => (

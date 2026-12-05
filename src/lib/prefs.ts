@@ -14,6 +14,7 @@ export function loadPrefs(): Prefs {
       writeSecs: clamp(raw.writeSecs, 5, 300, d.writeSecs),
       drawSecs: clamp(raw.drawSecs, 5, 300, d.drawSecs),
       guessSecs: clamp(raw.guessSecs, 5, 300, d.guessSecs),
+      reviewSecs: clamp(raw.reviewSecs, 5, 300, d.reviewSecs),
       roundSize: validRoundSize(raw.roundSize) ? raw.roundSize : d.roundSize,
       replaySpeed: typeof raw.replaySpeed === 'number' ? raw.replaySpeed : d.replaySpeed,
     };

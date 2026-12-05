@@ -204,3 +204,6 @@ p { margin: 0; line-height: 1.4; }
 .early-note { grid-row: 2; }
 .reveal-stage { grid-row: 3; }
 .reveal-tools { grid-row: 4; }
+
+.review-count { font-weight: 800; font-variant-numeric: tabular-nums; opacity: 0.9; }
+.review-count.urgent { color: #ffd1d3; opacity: 1; }

@@ -28,7 +28,7 @@ Open the link once while online so the app caches itself. After that it works of
 ## Defaults
 
 - Round size 5, odd sizes only, 3 to 19.
-- Timers: write 30s, draw 40s, guess 30s (all adjustable in Settings).
+- Timers: write 30s, draw 40s, guess 30s, plus a 30s review limit on the previous page (all adjustable in Settings).
 - Reveal replay speed 2x (1x, 1.5x, 2x, 2.5x, 3x).
 - Only the current game is kept; games older than 24 hours are purged on launch.
 

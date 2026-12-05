@@ -43,6 +43,8 @@ export interface Prefs {
   writeSecs: number;
   drawSecs: number;
   guessSecs: number;
+  /** How long a player can look at the previous page before their turn starts automatically. */
+  reviewSecs: number;
   roundSize: number;
   replaySpeed: number;
 }

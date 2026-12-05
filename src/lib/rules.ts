@@ -10,6 +10,7 @@ export const DEFAULT_PREFS: Prefs = {
   writeSecs: 30,
   drawSecs: 40,
   guessSecs: 30,
+  reviewSecs: 30,
   roundSize: DEFAULT_ROUND,
   replaySpeed: 2,
 };
