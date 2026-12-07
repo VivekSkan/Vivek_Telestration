@@ -7,6 +7,7 @@ import { ReadyStep } from './components/ReadyStep';
 import { Reveal } from './components/Reveal';
 import { RevealGate } from './components/RevealGate';
 import { Turn, type Submission } from './components/Turn';
+import { OnlineApp } from './online/OnlineApp';
 import { useObjectUrl, useWakeLock } from './lib/hooks';
 import { loadPrefs, savePrefs } from './lib/prefs';
 import { strokesToBlob } from './lib/render';
@@ -24,6 +25,7 @@ type Screen =
   | { k: 'saving' }
   | { k: 'error'; msg: string }
   | { k: 'revealGate' }
+  | { k: 'online'; code?: string }
   | { k: 'reveal' };
 
 export default function App() {
@@ -70,13 +72,19 @@ export default function App() {
     }
   }, []);
 
+  // A join link (#join=12345) opens online play, unless a pass-and-play round is in progress.
+  const toHome = () => {
+    const m = location.hash.match(/^#join=(\d{5})$/);
+    setScreen(m ? { k: 'online', code: m[1] } : { k: 'home' });
+  };
+
   // Boot: restore the game. Any turn that was mid-flight is discarded and we return to the gate.
   useEffect(() => {
     (async () => {
       try {
         await store.purgeOld();
         const g = await store.currentGame();
-        if (!g) return setScreen({ k: 'home' });
+        if (!g) return toHome();
         setGame(g);
         const rs = await store.listRounds(g.id);
         setRounds(rs);
@@ -90,7 +98,7 @@ export default function App() {
         if (gateId && rs.some((r) => r.id === gateId && r.status === 'complete')) return openReveal(gateId, true);
         const revealId = await store.getMeta<string | null>('revealRoundId');
         if (revealId && rs.some((r) => r.id === revealId && r.status === 'complete')) return openReveal(revealId);
-        setScreen({ k: 'home' });
+        toHome();
       } catch (e) {
         setScreen({ k: 'error', msg: 'Could not open saved games on this device.' });
         console.error(e);
@@ -231,6 +239,7 @@ export default function App() {
           onStart={startRound}
           onReveal={(id) => openReveal(id)}
           onNewGame={newGame}
+          onOnline={() => setScreen({ k: 'online' })}
         />
       );
     case 'gate':
@@ -271,6 +280,8 @@ export default function App() {
           onSubmit={(s) => submit(screen.name, s)}
         />
       );
+    case 'online':
+      return <OnlineApp initialCode={screen.code} onExit={() => setScreen({ k: 'home' })} />;
     case 'revealGate':
       return revealData ? <RevealGate round={revealData.round} onReveal={() => openReveal(revealData.round.id)} /> : null;
     case 'reveal':

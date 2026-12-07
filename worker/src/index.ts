@@ -38,6 +38,12 @@ function json(req: Request, env: Env, data: unknown, status = 200): Response {
   });
 }
 
+function randomHex(bytes: number): string {
+  const a = new Uint8Array(bytes);
+  crypto.getRandomValues(a);
+  return [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function randomCode(): string {
   const n = new Uint32Array(1);
   crypto.getRandomValues(n);
@@ -63,8 +69,12 @@ export default {
     if (url.pathname === '/api/rooms' && req.method === 'POST') {
       for (let attempt = 0; attempt < 10; attempt++) {
         const code = randomCode();
-        const res = await roomStub(env, code).fetch('https://room/init', { method: 'POST' });
-        if (res.status === 201) return json(req, env, { code }, 201);
+        const hostKey = randomHex(16);
+        const res = await roomStub(env, code).fetch('https://room/init', {
+          method: 'POST',
+          body: JSON.stringify({ hostKey }),
+        });
+        if (res.status === 201) return json(req, env, { code, hostKey }, 201);
         if (res.status !== 409) break;
       }
       return json(req, env, { error: 'could_not_create_room' }, 503);

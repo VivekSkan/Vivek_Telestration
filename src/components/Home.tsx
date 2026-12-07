@@ -13,6 +13,7 @@ interface Props {
   onStart: () => void;
   onReveal: (roundId: string) => void;
   onNewGame: () => void;
+  onOnline: () => void;
 }
 
 const isStandalone = () =>
@@ -55,7 +56,7 @@ function Stepper({
   );
 }
 
-export function Home({ prefs, rounds, hasGame, updateReady, onUpdate, onPrefs, onStart, onReveal, onNewGame }: Props) {
+export function Home({ prefs, rounds, hasGame, updateReady, onUpdate, onPrefs, onStart, onReveal, onNewGame, onOnline }: Props) {
   const [showSettings, setShowSettings] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const [hint, setHint] = useState(() => !isStandalone() && !installHintDismissed());
@@ -75,7 +76,18 @@ export function Home({ prefs, rounds, hasGame, updateReady, onUpdate, onPrefs, o
         <p>Pass one device around. Write, draw, guess, then watch it fall apart.</p>
       </header>
 
+      <section className="card online-card">
+        <div>
+          <h2>Play online</h2>
+          <p>Everyone joins from their own phone with a room code.</p>
+        </div>
+        <button className="btn primary" onClick={onOnline}>
+          Play online
+        </button>
+      </section>
+
       <section className="card">
+        <h2>Play on one device</h2>
         <Stepper
           label="Players this round"
           value={prefs.roundSize}
