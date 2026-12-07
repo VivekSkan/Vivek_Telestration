@@ -1,0 +1,16 @@
+name = "vivek-telestrations"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+# Which web pages may call this backend (comma separated origins).
+[vars]
+ALLOWED_ORIGINS = "https://vivekskan.github.io"
+
+# One Durable Object per game room. SQLite-backed, which is what the free plan supports.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

@@ -42,3 +42,11 @@ On the "Pass the device" screen, long-press the faint circle at the bottom-right
 - `src/lib/store.ts` IndexedDB behind a `GameStore` interface; contributions are write-once
 - `src/lib/render.ts`, `timeline.ts` shared stroke renderer and replay timeline
 - `src/components/` Home, Gate, NameStep, ReadyStep, Turn, DrawingCanvas, ReplayCanvas, Reveal
+
+## Online play backend (in progress)
+
+The `worker/` folder holds the Cloudflare Worker + Durable Object backend for online play. Pass-and-play does not use it and keeps working offline.
+
+- Deployed automatically by `.github/workflows/deploy-worker.yml` when `worker/` changes. It needs two repository secrets: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- Local run: `cd worker && npm install && npm run dev`, then `npm run test:smoke` in another terminal.
+- Health check: `https://vivek-telestrations.vivek-telestrations.workers.dev/api/health`
