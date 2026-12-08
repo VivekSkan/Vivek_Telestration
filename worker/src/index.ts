@@ -5,6 +5,7 @@ export { Room };
 export interface Env {
   ROOMS: DurableObjectNamespace<Room>;
   ALLOWED_ORIGINS: string;
+  MIN_SECS?: string;
 }
 
 const CODE_RE = /^\d{5}$/;
