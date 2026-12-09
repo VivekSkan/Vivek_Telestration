@@ -20,8 +20,13 @@ import {
   type TurnInfo,
 } from './protocol';
 
-/** Rooms are deleted after this long without activity. */
-const IDLE_MS = 6 * 60 * 60 * 1000;
+/** Defaults, in seconds. Tests shorten them with environment variables. */
+const DEFAULT_IDLE_SECS = 6 * 60 * 60;
+const DEFAULT_HOST_AWAY_SECS = 10 * 60;
+const DEFAULT_NUDGE_SECS = 5 * 60;
+/** At most this many messages from one connection in a short window. */
+const FLOOD_WINDOW_MS = 2000;
+const FLOOD_MAX_MESSAGES = 25;
 const MAX_MESSAGE_CHARS = 700_000;
 const MAX_SMALL_MESSAGE_CHARS = 4096;
 /** A page may arrive this long after its deadline (network delay). */
@@ -34,6 +39,12 @@ const MAX_POINTS = 30_000;
 export interface RoomEnv {
   /** Lowest timer a host may set, in seconds. Only lowered in automated tests. */
   MIN_SECS?: string;
+  /** Idle seconds before a room is deleted (default 6 hours). */
+  IDLE_SECS?: string;
+  /** Seconds a host can be away before the room host may take over (default 10 minutes). */
+  HOST_AWAY_SECS?: string;
+  /** Seconds an open turn may sit unclaimed before the round host is nudged (default 5 minutes). */
+  NUDGE_SECS?: string;
 }
 
 type Meta = 'created' | 'lastActive' | 'hostKey' | 'hostId' | 'settings';
@@ -56,6 +67,8 @@ interface RoundRow {
   ended_reason: EndReason | null;
   host_seen: number;
   share: ShareLevel;
+  open_since: number | null;
+  nudged: number;
   next_idx: number;
   claim_player: string | null;
   claim_name: string | null;
@@ -124,10 +137,17 @@ function validateStrokes(raw: unknown): Stroke[] | null {
 }
 
 export class Room extends DurableObject<RoomEnv> {
+  /** Message counts per connection, used to cut off floods. Reset when the object restarts, which is fine. */
+  private floods = new WeakMap<WebSocket, { start: number; count: number }>();
+
   constructor(ctx: DurableObjectState, env: RoomEnv) {
     super(ctx, env);
-    ctx.blockConcurrencyWhile(async () => {
-      const sql = ctx.storage.sql;
+    ctx.blockConcurrencyWhile(async () => this.createSchema());
+  }
+
+  /** Creates the tables. Also run again after a room expires, so the object stays usable. */
+  private createSchema() {
+      const sql = this.ctx.storage.sql;
       sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
       sql.exec(
         'CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL, watching INTEGER NOT NULL DEFAULT 0, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0)',
@@ -140,7 +160,7 @@ export class Room extends DurableObject<RoomEnv> {
       sql.exec(
         `CREATE TABLE IF NOT EXISTS rounds (
           id TEXT PRIMARY KEY, host_id TEXT NOT NULL, host_name TEXT NOT NULL, status TEXT NOT NULL,
-          created_at INTEGER NOT NULL, ended_at INTEGER, ended_reason TEXT, host_seen INTEGER NOT NULL DEFAULT 0, share TEXT NOT NULL DEFAULT 'me',
+          created_at INTEGER NOT NULL, ended_at INTEGER, ended_reason TEXT, host_seen INTEGER NOT NULL DEFAULT 0, share TEXT NOT NULL DEFAULT 'me', open_since INTEGER, nudged INTEGER NOT NULL DEFAULT 0,
           next_idx INTEGER NOT NULL DEFAULT 0, claim_player TEXT, claim_name TEXT, phase TEXT, deadline INTEGER,
           restarts INTEGER NOT NULL DEFAULT 0, work_started INTEGER)`,
       );
@@ -152,8 +172,14 @@ export class Room extends DurableObject<RoomEnv> {
       } catch {
         /* column already exists */
       }
+      for (const alter of ['ALTER TABLE rounds ADD COLUMN open_since INTEGER', 'ALTER TABLE rounds ADD COLUMN nudged INTEGER NOT NULL DEFAULT 0']) {
+        try {
+          sql.exec(alter);
+        } catch {
+          /* column already exists */
+        }
+      }
       sql.exec('CREATE TABLE IF NOT EXISTS participation (round_id TEXT NOT NULL, player_id TEXT NOT NULL, PRIMARY KEY (round_id, player_id))');
-    });
   }
 
   // ---------- storage helpers ----------
@@ -174,6 +200,24 @@ export class Room extends DurableObject<RoomEnv> {
   }
   private markActive() {
     this.setMeta('lastActive', String(Date.now()));
+  }
+  private secsFromEnv(value: string | undefined, fallback: number): number {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+  }
+  private idleMs(): number {
+    return this.secsFromEnv(this.env.IDLE_SECS, DEFAULT_IDLE_SECS) * 1000;
+  }
+  private hostAwayMs(): number {
+    return this.secsFromEnv(this.env.HOST_AWAY_SECS, DEFAULT_HOST_AWAY_SECS) * 1000;
+  }
+  private nudgeMs(): number {
+    return this.secsFromEnv(this.env.NUDGE_SECS, DEFAULT_NUDGE_SECS) * 1000;
+  }
+  /** True when this player has been disconnected for longer than the away limit (or is gone). */
+  private isAway(playerId: string, connected: Set<string>, now: number): boolean {
+    const p = this.player(playerId);
+    return !p || (!connected.has(p.id) && now - p.last_seen >= this.hostAwayMs());
   }
   private minSecs(): number {
     const n = Number(this.env.MIN_SECS);
@@ -212,6 +256,13 @@ export class Room extends DurableObject<RoomEnv> {
   }
   private markTookPart(roundId: string, playerId: string) {
     this.run('INSERT OR IGNORE INTO participation (round_id, player_id) VALUES (?, ?)', roundId, playerId);
+  }
+
+  /** The round host can end a round. So can the room host once the round host has left or been away too long. */
+  private canEndRound(r: RoundRow, playerId: string, connected: Set<string>, now: number): boolean {
+    if (r.status !== 'active') return false;
+    if (r.host_id === playerId) return true;
+    return this.getMeta('hostId') === playerId && this.isAway(r.host_id, connected, now);
   }
 
   /** The round host always can. Others only once the host has shared it with them. */
@@ -281,6 +332,7 @@ export class Room extends DurableObject<RoomEnv> {
       busy: busy.has(p.id),
     }));
     const iHaveClaim = busy.has(playerId);
+    const now = Date.now();
     const rounds: RoundView[] = [];
     for (const r of allRounds) {
       const mine = r.host_id === playerId;
@@ -298,6 +350,7 @@ export class Room extends DurableObject<RoomEnv> {
         claimable: active && r.next_idx > 0 && !r.claim_player && !taken && !iHaveClaim,
         taken,
         mine,
+        canEnd: this.canEndRound(r, playerId, connected, now),
         share: r.share,
         reason: r.ended_reason ?? undefined,
         unseen: mine && r.status === 'finished' && r.host_seen === 0 ? true : undefined,
@@ -340,7 +393,11 @@ export class Room extends DurableObject<RoomEnv> {
   }
 
   private clearClaim(roundId: string) {
-    this.run('UPDATE rounds SET claim_player = NULL, claim_name = NULL, phase = NULL, deadline = NULL, restarts = 0, work_started = NULL WHERE id = ?', roundId);
+    this.run(
+      'UPDATE rounds SET claim_player = NULL, claim_name = NULL, phase = NULL, deadline = NULL, restarts = 0, work_started = NULL, open_since = ?, nudged = 0 WHERE id = ?',
+      Date.now(),
+      roundId,
+    );
   }
 
   /** Returns the claimed turn to the pool (or cancels the round if it was the opening phrase). */
@@ -421,15 +478,41 @@ export class Room extends DurableObject<RoomEnv> {
     }
   }
 
+  /** Tells a round host when nobody has picked up their next turn for a while. */
+  private processNudges(now: number) {
+    for (const r of this.activeRounds()) {
+      if (r.claim_player || r.next_idx === 0 || r.open_since === null || r.nudged === 1) continue;
+      if (now >= r.open_since + this.nudgeMs()) {
+        this.run('UPDATE rounds SET nudged = 1 WHERE id = ?', r.id);
+        this.sendTo(r.host_id, { type: 'notice', message: 'Nobody has picked up the next turn in your round for a while. You can end it from Your rounds.' });
+      }
+    }
+  }
+
+  /** If the room host has been away too long, the longest-standing connected player takes over. */
+  private processRoomHost(now: number) {
+    const hostId = this.getMeta('hostId');
+    if (!hostId) return;
+    const connected = this.connectedIds();
+    if (!this.isAway(hostId, connected, now)) return;
+    const next = this.players().find((p) => p.id !== hostId && connected.has(p.id));
+    if (next) this.setMeta('hostId', next.id);
+  }
+
   private async reschedule() {
     const now = Date.now();
-    let wake = Number(this.getMeta('lastActive') ?? now) + IDLE_MS;
+    let wake = Number(this.getMeta('lastActive') ?? now) + this.idleMs();
     for (const r of this.activeRounds()) {
       if (r.claim_player && r.deadline !== null) wake = Math.min(wake, r.phase === 'work' ? r.deadline + SUBMIT_GRACE_MS : r.deadline);
     }
+    for (const r of this.activeRounds()) {
+      if (!r.claim_player && r.next_idx > 0 && r.open_since !== null && r.nudged === 0) wake = Math.min(wake, r.open_since + this.nudgeMs());
+    }
     const connected = this.connectedIds();
     for (const p of this.players()) {
-      if (!connected.has(p.id) && now - p.last_seen < AVAILABLE_GRACE_MS) wake = Math.min(wake, p.last_seen + AVAILABLE_GRACE_MS);
+      if (connected.has(p.id)) continue;
+      if (now - p.last_seen < AVAILABLE_GRACE_MS) wake = Math.min(wake, p.last_seen + AVAILABLE_GRACE_MS);
+      if (now - p.last_seen < this.hostAwayMs()) wake = Math.min(wake, p.last_seen + this.hostAwayMs());
     }
     await this.ctx.storage.setAlarm(Math.max(wake, now + 50));
   }
@@ -498,6 +581,13 @@ export class Room extends DurableObject<RoomEnv> {
       ws.close(1009, 'message too large');
       return;
     }
+    const nowMs = Date.now();
+    const flood = this.floods.get(ws);
+    if (!flood || nowMs - flood.start > FLOOD_WINDOW_MS) this.floods.set(ws, { start: nowMs, count: 1 });
+    else if (++flood.count > FLOOD_MAX_MESSAGES) {
+      ws.close(1008, 'too many messages');
+      return;
+    }
     this.markActive();
     const me = this.attachment(ws).playerId;
 
@@ -547,6 +637,9 @@ export class Room extends DurableObject<RoomEnv> {
           break;
         case 'share_round':
           this.handleShare(ws, me, msg.roundId, msg.level);
+          break;
+        case 'remove_player':
+          this.handleRemove(ws, me, msg.playerId);
           break;
         case 'leave':
           this.handleLeave(ws, me);
@@ -666,7 +759,7 @@ export class Room extends DurableObject<RoomEnv> {
     if (!p) return;
     const now = Date.now();
     this.run(
-      "UPDATE rounds SET claim_player = ?, claim_name = ?, phase = 'review', deadline = ?, restarts = 0, work_started = NULL WHERE id = ?",
+      "UPDATE rounds SET claim_player = ?, claim_name = ?, phase = 'review', deadline = ?, restarts = 0, work_started = NULL, open_since = NULL, nudged = 0 WHERE id = ?",
       me,
       p.name,
       now + this.settings().reviewSecs * 1000,
@@ -735,9 +828,9 @@ export class Room extends DurableObject<RoomEnv> {
   private handleEndRound(ws: WebSocket, me: string, roundId: unknown) {
     const r = typeof roundId === 'string' ? this.round(roundId) : undefined;
     if (!r || r.status !== 'active') return this.error(ws, 'round_not_found', 'That round is no longer active.');
-    const roomHost = this.getMeta('hostId');
-    const allowed = r.host_id === me || (roomHost === me && !this.player(r.host_id));
-    if (!allowed) return this.error(ws, 'forbidden', 'Only the round host can end this round.');
+    if (!this.canEndRound(r, me, this.connectedIds(), Date.now())) {
+      return this.error(ws, 'forbidden', 'Only the round host can end this round.');
+    }
     this.endRound(r, 'host_ended');
     this.broadcastLobby();
   }
@@ -748,6 +841,25 @@ export class Room extends DurableObject<RoomEnv> {
     if (!this.canView(r, me)) return this.error(ws, 'forbidden', 'This reveal has not been shared with you.');
     const pages: RoundPage[] = this.pages(r.id).map((p) => ({ idx: p.idx, type: p.type, name: p.name, strokes: JSON.parse(p.strokes) as Stroke[] }));
     this.send(ws, { type: 'round_pages', roundId: r.id, reason: r.ended_reason ?? 'host_ended', pages });
+  }
+
+  private handleRemove(ws: WebSocket, me: string, targetId: unknown) {
+    if (me !== this.getMeta('hostId')) return this.error(ws, 'forbidden', 'Only the room host can remove players.');
+    if (typeof targetId !== 'string' || targetId === me || !this.player(targetId)) return this.error(ws, 'bad_player', 'That player cannot be removed.');
+    const claim = this.claimOf(targetId);
+    if (claim) this.releaseClaim(claim, 'removed', 'You were removed from the room.');
+    this.run('DELETE FROM players WHERE id = ?', targetId);
+    for (const sock of this.socketsOf(targetId)) {
+      this.send(sock, { type: 'removed' });
+      this.detach(sock);
+      try {
+        sock.close(1000, 'removed');
+      } catch {
+        /* ignore */
+      }
+    }
+    this.evaluateAll();
+    this.broadcastLobby();
   }
 
   private handleShare(ws: WebSocket, me: string, roundId: unknown, level: unknown) {
@@ -816,7 +928,7 @@ export class Room extends DurableObject<RoomEnv> {
   async alarm() {
     const now = Date.now();
     const last = Number(this.getMeta('lastActive') ?? 0);
-    if (now >= last + IDLE_MS) {
+    if (now >= last + this.idleMs()) {
       for (const ws of this.ctx.getWebSockets()) {
         try {
           ws.close(1000, 'room expired');
@@ -825,9 +937,12 @@ export class Room extends DurableObject<RoomEnv> {
         }
       }
       await this.ctx.storage.deleteAll();
+      this.createSchema();
       return;
     }
     this.processDeadlines(now);
+    this.processNudges(now);
+    this.processRoomHost(now);
     this.evaluateAll();
     this.broadcastLobby();
     await this.reschedule();

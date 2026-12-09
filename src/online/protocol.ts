@@ -31,6 +31,7 @@ export type ClientMsg =
   | { type: 'ack_round'; roundId: string }
   | { type: 'get_round'; roundId: string }
   | { type: 'share_round'; roundId: string; level: ShareLevel }
+  | { type: 'remove_player'; playerId: string }
   | { type: 'leave' };
 
 export interface PlayerView {
@@ -58,6 +59,8 @@ export interface RoundView {
   /** True if this viewer has already taken part in the round. */
   taken: boolean;
   mine: boolean;
+  /** True if this viewer may end the round (its host, or the room host when the round host is gone). */
+  canEnd: boolean;
   /** Who may watch the finished round. */
   share: ShareLevel;
   /** Finished rounds only. */
@@ -99,6 +102,7 @@ export type ServerMsg =
   | { type: 'joined'; you: { id: string; token: string; name: string; isHost: boolean } }
   | { type: 'lobby'; players: PlayerView[]; hostId: string | null; settings: Settings; rounds: RoundView[]; canStart: string | null }
   | { type: 'left' }
+  | { type: 'removed' }
   | { type: 'turn'; turn: TurnInfo }
   | { type: 'turn_ended'; reason: TurnEndReason; message: string }
   | { type: 'round_ended'; roundId: string; reason: EndReason | 'cancelled'; pages: number }

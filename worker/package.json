@@ -10,7 +10,9 @@
     "test:smoke": "node test/smoke.mjs",
     "test:lobby": "node test/lobby.mjs",
     "test:all": "node test/smoke.mjs && node test/lobby.mjs && node test/rounds.mjs",
-    "test:rounds": "node test/rounds.mjs"
+    "test:rounds": "node test/rounds.mjs",
+    "test:hardening": "node test/hardening.mjs",
+    "test:stress": "node test/stress.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",

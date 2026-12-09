@@ -6,7 +6,7 @@ import { strokesToBlob } from '../lib/render';
 import type { Contribution, Round } from '../lib/types';
 import { RoomClient, createRoom, roomExists, type ConnState } from './client';
 import { OnlineTurn } from './OnlineTurn';
-import { MAX_PLAYERS, type RoundView, type ServerMsg, type Settings, type ShareLevel, type Stroke, type TurnInfo } from './protocol';
+import { MAX_PLAYERS, type PlayerView, type RoundView, type ServerMsg, type Settings, type ShareLevel, type Stroke, type TurnInfo } from './protocol';
 import { clearSession, loadName, loadSession, saveName, saveSession, type OnlineSession } from './session';
 
 interface Props {
@@ -77,6 +77,7 @@ export function OnlineApp({ initialCode, onExit }: Props) {
   const [localWatching, setLocalWatching] = useState<boolean | null>(null);
   const [turn, setTurn] = useState<{ info: TurnInfo; offset: number } | null>(null);
   const [confirmEnd, setConfirmEnd] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<PlayerView | null>(null);
   const [reveal, setReveal] = useState<{ round: Round; pages: Contribution[] } | null>(null);
   const [speed, setSpeed] = useState(() => loadPrefs().replaySpeed);
 
@@ -164,6 +165,9 @@ export function OnlineApp({ initialCode, onExit }: Props) {
       case 'notice':
         setNotice(m.message);
         break;
+      case 'removed':
+        backToEntry('The host removed you from the room.');
+        break;
       case 'round_pages':
         void openReveal(m);
         break;
@@ -250,6 +254,10 @@ export function OnlineApp({ initialCode, onExit }: Props) {
           setBusy(false);
           return setError('No room with that code. Check the digits and try again.');
         }
+        if (exists === 'limited') {
+          setBusy(false);
+          return setError('Too many attempts. Wait a minute and try again.');
+        }
         if (exists === 'unknown') {
           setBusy(false);
           return setError('Could not reach the game server. Check your connection.');
@@ -257,9 +265,9 @@ export function OnlineApp({ initialCode, onExit }: Props) {
         session.current = null;
         connect(code, cleanName);
       }
-    } catch {
+    } catch (e) {
       setBusy(false);
-      setError('Could not reach the game server. Check your connection.');
+      setError(e instanceof Error && e.message === 'rate_limited' ? 'Too many attempts. Wait a minute and try again.' : 'Could not reach the game server. Check your connection.');
     }
   };
 
@@ -423,6 +431,11 @@ export function OnlineApp({ initialCode, onExit }: Props) {
                   ) : (
                     r.taken && !r.mine && <span className="badge off">You took part</span>
                   )}
+                  {r.canEnd && !r.mine && (
+                    <button className="btn small ghost-dark" onClick={() => setConfirmEnd(r.id)}>
+                      End round
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -492,6 +505,11 @@ export function OnlineApp({ initialCode, onExit }: Props) {
                   {p.busy && <span className="badge busy">Playing a turn</span>}
                   {p.watching && <span className="badge watch">Watching</span>}
                   {!p.connected && <span className="badge off">Offline</span>}
+                  {isRoomHost && p.id !== meId && (
+                    <button className="btn small ghost-dark" onClick={() => setConfirmRemove(p)}>
+                      Remove
+                    </button>
+                  )}
                 </span>
               </li>
             ))}
@@ -526,6 +544,29 @@ export function OnlineApp({ initialCode, onExit }: Props) {
         <button className="btn ghost" onClick={leave}>
           Leave room
         </button>
+
+        {confirmRemove && (
+          <div className="modal-back" role="dialog" aria-modal="true">
+            <div className="modal">
+              <h2>Remove {confirmRemove.name}?</h2>
+              <p>They will leave the room, and any turn they are working on goes back to the other players.</p>
+              <div className="modal-actions">
+                <button className="btn ghost-dark" onClick={() => setConfirmRemove(null)}>
+                  No, keep them
+                </button>
+                <button
+                  className="btn danger"
+                  onClick={() => {
+                    send({ type: 'remove_player', playerId: confirmRemove.id });
+                    setConfirmRemove(null);
+                  }}
+                >
+                  Yes, remove
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {endTarget && (
           <div className="modal-back" role="dialog" aria-modal="true">

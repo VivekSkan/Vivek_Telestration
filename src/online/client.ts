@@ -5,16 +5,18 @@ export type ConnState = 'connecting' | 'open' | 'reconnecting';
 
 export async function createRoom(): Promise<{ code: string; hostKey: string }> {
   const res = await fetch(`${API_BASE}/api/rooms`, { method: 'POST' });
-  if (!res.ok) throw new Error('Could not create a room right now.');
+  if (res.status === 429) throw new Error('rate_limited');
+  if (!res.ok) throw new Error('failed');
   return (await res.json()) as { code: string; hostKey: string };
 }
 
-/** 'unknown' means the server could not be reached. */
-export async function roomExists(code: string): Promise<'yes' | 'no' | 'unknown'> {
+/** 'unknown' means the server could not be reached; 'limited' means too many lookups from this phone. */
+export async function roomExists(code: string): Promise<'yes' | 'no' | 'unknown' | 'limited'> {
   try {
     const res = await fetch(`${API_BASE}/api/rooms/${code}`);
     if (res.status === 200) return 'yes';
     if (res.status === 404) return 'no';
+    if (res.status === 429) return 'limited';
     return 'unknown';
   } catch {
     return 'unknown';

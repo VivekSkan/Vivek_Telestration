@@ -1,11 +1,18 @@
+import { Limiter } from './limiter';
 import { Room } from './room';
 
-export { Room };
+export { Room, Limiter };
 
 export interface Env {
   ROOMS: DurableObjectNamespace<Room>;
+  LIMITER: DurableObjectNamespace<Limiter>;
   ALLOWED_ORIGINS: string;
+  /** Set to '1' only in automated tests that make many rooms from one address. */
+  DISABLE_RATE_LIMIT?: string;
   MIN_SECS?: string;
+  IDLE_SECS?: string;
+  HOST_AWAY_SECS?: string;
+  NUDGE_SECS?: string;
 }
 
 const CODE_RE = /^\d{5}$/;
@@ -51,6 +58,17 @@ function randomCode(): string {
   return String(n[0] % 100000).padStart(5, '0');
 }
 
+/** Returns a 429 response if this client has made too many requests of this kind, otherwise null. */
+async function rateLimited(req: Request, env: Env, scope: string, limit: number, windowMs: number): Promise<Response | null> {
+  if (env.DISABLE_RATE_LIMIT === '1') return null;
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
+  const res = await env.LIMITER.get(env.LIMITER.idFromName(`${scope}:${ip}`)).hit(limit, windowMs);
+  if (res.ok) return null;
+  const r = json(req, env, { error: 'rate_limited', retryAfterMs: res.retryAfterMs }, 429);
+  r.headers.set('retry-after', String(Math.ceil(res.retryAfterMs / 1000)));
+  return r;
+}
+
 const roomStub = (env: Env, code: string) => env.ROOMS.get(env.ROOMS.idFromName(code));
 
 export default {
@@ -68,6 +86,8 @@ export default {
 
     // Create a room and return its 5-digit code.
     if (url.pathname === '/api/rooms' && req.method === 'POST') {
+      const limited = await rateLimited(req, env, 'create', 10, 10 * 60 * 1000);
+      if (limited) return limited;
       for (let attempt = 0; attempt < 10; attempt++) {
         const code = randomCode();
         const hostKey = randomHex(16);
@@ -84,6 +104,9 @@ export default {
     const m = url.pathname.match(/^\/api\/rooms\/(\d{5})(\/ws)?$/);
     if (m && CODE_RE.test(m[1])) {
       const code = m[1];
+      // Looking up codes is limited so they cannot be guessed in bulk.
+      const limited = await rateLimited(req, env, 'lookup', 120, 60 * 1000);
+      if (limited) return limited;
       if (!m[2] && req.method === 'GET') {
         const res = await roomStub(env, code).fetch('https://room/info');
         if (res.status === 404) return json(req, env, { error: 'room_not_found' }, 404);
