@@ -303,16 +303,82 @@ async function startAndWrite(host) {
   closeAll(r);
 }
 
-// ---------------------------------------------------------------- limits, rejoin and watching
+// ---------------------------------------------------------------- active-round cap by room size
 {
-  const r = await newRoom(['Ana', 'Ben', 'Cy', 'Dee']);
-  const A = r[0];
-  for (let i = 0; i < 5; i++) await startAndWrite(A);
+  const names = (n) => Array.from({ length: n }, (_, i) => `P${i + 1}`);
+  const small = await newRoom(names(4));
+  ok('a 4-player room allows 1 active round', small[0].lobby().maxRounds === 1);
+  await startAndWrite(small[0]);
+  small[1].flush();
+  small[1].send({ type: 'start_round' });
+  const e1 = await small[1].next((m) => m.type === 'error');
+  ok('a second round is refused in a 4-player room', e1?.code === 'cannot_start' && e1.message.includes('1 active round'), e1?.message);
+  closeAll(small);
+
+  const mid = await newRoom(names(7));
+  ok('a 7-player room allows 2 active rounds', mid[0].lobby().maxRounds === 2);
+  await startAndWrite(mid[0]);
+  await startAndWrite(mid[1]);
+  mid[2].flush();
+  mid[2].send({ type: 'start_round' });
+  ok('a third round is refused with 7 players', (await mid[2].next((m) => m.type === 'error'))?.code === 'cannot_start');
+  closeAll(mid);
+
+  const big = await newRoom(names(19));
+  ok('a 19-player room allows 6 active rounds', big[0].lobby().maxRounds === 6);
+  for (let i = 0; i < 6; i++) await startAndWrite(big[i]);
+  big[6].flush();
+  big[6].send({ type: 'start_round' });
+  const e7 = await big[6].next((m) => m.type === 'error');
+  ok('a seventh round is refused even with 19 players', e7?.code === 'cannot_start' && e7.message.includes('6 active rounds'), e7?.message);
+  closeAll(big);
+}
+
+// ---------------------------------------------------------------- alternation: after writing, take an open drawing first
+{
+  const r = await newRoom(Array.from({ length: 9 }, (_, i) => `P${i + 1}`));
+  const [A, , C, D, E] = r;
+  const draw = async (c, id) => {
+    c.flush();
+    c.send({ type: 'claim', roundId: id });
+    await c.next((m) => m.type === 'turn');
+    c.send({ type: 'ready' });
+    await c.next((m) => m.type === 'turn' && m.turn.phase === 'work');
+    c.send({ type: 'submit', strokes: squiggle() });
+    await c.next((m) => m.type === 'turn_ended');
+  };
+  ok('a 9-player room allows 3 active rounds', A.lobby().maxRounds === 3);
+  const r1 = await startAndWrite(A);
+  const r2 = await startAndWrite(C);
+  const l1 = await A.state((l) => l.rounds.length === 2 && l.canStart !== null);
+  ok('after writing, an open drawing blocks starting another round', l1.canStart.includes('drawing is waiting'), l1.canStart);
+  await draw(D, r2);
+  const l2 = await A.state((l) => l.rounds.find((x) => x.id === r2)?.waiting === 'guess');
+  ok('with no drawing open to them, the writer is free again (no deadlock)', l2.canStart === null && l2.rounds.find((x) => x.id === r2).claimable === true);
+  const r3 = await startAndWrite(E);
+  const l3 = await A.state((l) => l.rounds.find((x) => x.id === r3));
+  const row2 = l3.rounds.find((x) => x.id === r2);
+  const row3 = l3.rounds.find((x) => x.id === r3);
+  ok('a guess is blocked while a drawing is open', row2.claimable === false && row2.needsDrawFirst === true);
+  ok('the open drawing can be claimed', row3.claimable === true);
   A.flush();
-  A.send({ type: 'start_round' });
-  const e = await A.next((m) => m.type === 'error');
-  ok('no more than 5 active rounds', e?.code === 'cannot_start' && e.message.includes('5'), e?.message);
-  // Rejoin mid-turn
+  A.send({ type: 'claim', roundId: r2 });
+  ok('claiming the blocked guess is refused', (await A.next((m) => m.type === 'error'))?.code === 'draw_first');
+  await draw(A, r3);
+  const l4 = await A.state((l) => l.rounds.find((x) => x.id === r2)?.claimable === true);
+  ok('after drawing, writing-type turns open up again', !!l4);
+  A.flush();
+  A.send({ type: 'claim', roundId: r2 });
+  ok('and the guess can now be claimed', (await A.next((m) => m.type === 'turn'))?.turn.kind === 'guess');
+  ok('someone who last drew is never blocked', (await D.state((l) => l.rounds.find((x) => x.id === r1) !== undefined)) !== null);
+  closeAll(r);
+}
+
+// ---------------------------------------------------------------- rejoin and watching
+{
+  const r = await newRoom(['Ana', 'Ben', 'Cy', 'Dee', 'Eve']);
+  const A = r[0];
+  await startAndWrite(A);
   const Bn = r[1];
   const open = (await Bn.state((l) => l.rounds.some((x) => x.claimable))).rounds.find((x) => x.claimable);
   Bn.flush();
@@ -328,9 +394,10 @@ async function startAndWrite(host) {
   const C = r[2];
   C.send({ type: 'set_watching', watching: true });
   await C.state((l) => l.players.find((p) => p.name === 'Cy')?.watching === true);
-  const open2 = (await C.state((l) => l.rounds.some((x) => x.claimable))).rounds.find((x) => x.claimable);
+  Bn2.send({ type: 'pass' });
+  await Bn2.next((m) => m.type === 'turn_ended');
   C.flush();
-  C.send({ type: 'claim', roundId: open2.id });
+  C.send({ type: 'claim', roundId: open.id });
   await C.next((m) => m.type === 'turn');
   ok('claiming a turn clears Just watching', (await C.state((l) => l.players.find((p) => p.name === 'Cy')?.watching === false)) !== null);
   closeAll([...r, Bn2]);

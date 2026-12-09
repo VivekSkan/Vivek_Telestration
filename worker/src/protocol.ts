@@ -58,6 +58,8 @@ export interface RoundView {
   claimable: boolean;
   /** True if this viewer has already taken part in the round. */
   taken: boolean;
+  /** A guess this viewer could take, but must first take an open drawing (they last wrote). */
+  needsDrawFirst: boolean;
   mine: boolean;
   /** True if this viewer may end the round (its host, or the room host when the round host is gone). */
   canEnd: boolean;
@@ -100,7 +102,7 @@ export type ServerMsg =
   | { type: 'hello' }
   | { type: 'pong' }
   | { type: 'joined'; you: { id: string; token: string; name: string; isHost: boolean } }
-  | { type: 'lobby'; players: PlayerView[]; hostId: string | null; settings: Settings; rounds: RoundView[]; canStart: string | null }
+  | { type: 'lobby'; players: PlayerView[]; hostId: string | null; settings: Settings; rounds: RoundView[]; canStart: string | null; maxRounds: number }
   | { type: 'left' }
   | { type: 'removed' }
   | { type: 'turn'; turn: TurnInfo }
@@ -113,4 +115,6 @@ export type ServerMsg =
 export const MAX_PLAYERS = 19;
 export const MAX_NAME_LENGTH = 24;
 export const MIN_PLAYERS_TO_START = 3;
-export const MAX_ACTIVE_ROUNDS = 5;
+/** One active round per 3 players, at least 1 and at most 6. Smaller rooms play fewer rounds at once. */
+export const MAX_ROUNDS_CAP = 6;
+export const maxActiveRounds = (players: number): number => Math.min(MAX_ROUNDS_CAP, Math.max(1, Math.floor(players / 3)));

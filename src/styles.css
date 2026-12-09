@@ -305,3 +305,5 @@ p { margin: 0; line-height: 1.4; }
 
 .badges .btn.small { min-height: 32px; font-size: 0.8rem; padding: 0 0.7rem; border-radius: 10px; }
 .round-list .btn.small + .btn.small { margin-left: 0.4rem; }
+
+.seq.left { text-align: left; }

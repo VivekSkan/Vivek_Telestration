@@ -1,10 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   DEFAULT_SETTINGS,
-  MAX_ACTIVE_ROUNDS,
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
   MIN_PLAYERS_TO_START,
+  maxActiveRounds,
   type ClientMsg,
   type EndReason,
   type Kind,
@@ -56,6 +56,8 @@ interface PlayerRow {
   watching: number;
   joined_at: number;
   last_seen: number;
+  /** What this player last completed: a drawing, or a writing-type page (phrase or guess). */
+  last_kind: 'draw' | 'write' | null;
 }
 interface RoundRow {
   id: string;
@@ -150,7 +152,7 @@ export class Room extends DurableObject<RoomEnv> {
       const sql = this.ctx.storage.sql;
       sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
       sql.exec(
-        'CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL, watching INTEGER NOT NULL DEFAULT 0, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0)',
+        'CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL, watching INTEGER NOT NULL DEFAULT 0, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0, last_kind TEXT)',
       );
       try {
         sql.exec('ALTER TABLE players ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0');
@@ -172,7 +174,7 @@ export class Room extends DurableObject<RoomEnv> {
       } catch {
         /* column already exists */
       }
-      for (const alter of ['ALTER TABLE rounds ADD COLUMN open_since INTEGER', 'ALTER TABLE rounds ADD COLUMN nudged INTEGER NOT NULL DEFAULT 0']) {
+      for (const alter of ['ALTER TABLE players ADD COLUMN last_kind TEXT', 'ALTER TABLE rounds ADD COLUMN open_since INTEGER', 'ALTER TABLE rounds ADD COLUMN nudged INTEGER NOT NULL DEFAULT 0']) {
         try {
           sql.exec(alter);
         } catch {
@@ -311,10 +313,22 @@ export class Room extends DurableObject<RoomEnv> {
   }
 
   // ---------- lobby ----------
+  /**
+   * Alternation: after writing (a phrase or a guess), a player must take an open drawing before more writing.
+   * It only applies while a drawing is actually open to them, so it can never deadlock the room.
+   */
+  private mustDrawFirst(playerId: string): boolean {
+    if (this.player(playerId)?.last_kind !== 'write' || this.claimOf(playerId)) return false;
+    return this.activeRounds().some((r) => r.next_idx > 0 && kindFor(r.next_idx) === 'draw' && !r.claim_player && !this.tookPart(r.id, playerId));
+  }
+
   private canStartReason(playerId: string): string | null {
-    if (this.players().length < MIN_PLAYERS_TO_START) return `At least ${MIN_PLAYERS_TO_START} players are needed to start a round.`;
+    const count = this.players().length;
+    if (count < MIN_PLAYERS_TO_START) return `At least ${MIN_PLAYERS_TO_START} players are needed to start a round.`;
     if (this.claimOf(playerId)) return 'Finish your current turn first.';
-    if (this.activeRounds().length >= MAX_ACTIVE_ROUNDS) return `The room already has ${MAX_ACTIVE_ROUNDS} active rounds.`;
+    const cap = maxActiveRounds(count);
+    if (this.activeRounds().length >= cap) return `With ${count} players, the room can have ${cap} active ${cap === 1 ? 'round' : 'rounds'} at a time.`;
+    if (this.mustDrawFirst(playerId)) return 'A drawing is waiting. Take it first.';
     return null;
   }
 
@@ -332,6 +346,7 @@ export class Room extends DurableObject<RoomEnv> {
       busy: busy.has(p.id),
     }));
     const iHaveClaim = busy.has(playerId);
+    const mustDraw = this.mustDrawFirst(playerId);
     const now = Date.now();
     const rounds: RoundView[] = [];
     for (const r of allRounds) {
@@ -339,6 +354,8 @@ export class Room extends DurableObject<RoomEnv> {
       if (r.status === 'finished' && !this.canView(r, playerId)) continue;
       const active = r.status === 'active';
       const taken = this.tookPart(r.id, playerId);
+      const open = active && r.next_idx > 0 && !r.claim_player && !taken && !iHaveClaim;
+      const blocked = open && mustDraw && kindFor(r.next_idx) === 'guess';
       rounds.push({
         id: r.id,
         hostId: r.host_id,
@@ -347,8 +364,9 @@ export class Room extends DurableObject<RoomEnv> {
         pages: this.pages(r.id).length,
         waiting: active ? kindFor(r.next_idx) : null,
         claimedBy: active ? r.claim_name : null,
-        claimable: active && r.next_idx > 0 && !r.claim_player && !taken && !iHaveClaim,
+        claimable: open && !blocked,
         taken,
+        needsDrawFirst: blocked,
         mine,
         canEnd: this.canEndRound(r, playerId, connected, now),
         share: r.share,
@@ -356,7 +374,7 @@ export class Room extends DurableObject<RoomEnv> {
         unseen: mine && r.status === 'finished' && r.host_seen === 0 ? true : undefined,
       });
     }
-    return { type: 'lobby', players, hostId, settings: this.settings(), rounds, canStart: this.canStartReason(playerId) };
+    return { type: 'lobby', players, hostId, settings: this.settings(), rounds, canStart: this.canStartReason(playerId), maxRounds: maxActiveRounds(this.players().length) };
   }
 
   private broadcastLobby() {
@@ -755,6 +773,7 @@ export class Room extends DurableObject<RoomEnv> {
     if (r.claim_player) return this.error(ws, 'already_claimed', 'Someone else just took that turn.');
     if (this.claimOf(me)) return this.error(ws, 'already_busy', 'Finish your current turn first.');
     if (this.tookPart(r.id, me)) return this.error(ws, 'already_taken_part', 'You have already taken part in that round.');
+    if (kindFor(r.next_idx) === 'guess' && this.mustDrawFirst(me)) return this.error(ws, 'draw_first', 'A drawing is waiting. Take it first.');
     const p = this.player(me);
     if (!p) return;
     const now = Date.now();
@@ -819,6 +838,7 @@ export class Room extends DurableObject<RoomEnv> {
       now,
     );
     this.run('UPDATE rounds SET next_idx = next_idx + 1 WHERE id = ?', r.id);
+    this.run('UPDATE players SET last_kind = ? WHERE id = ?', typeFor(r.next_idx) === 'drawing' ? 'draw' : 'write', me);
     this.clearClaim(r.id);
     this.send(ws, { type: 'turn_ended', reason: 'submitted', message: 'Page saved.' });
     this.evaluateRoundEnd(r.id);

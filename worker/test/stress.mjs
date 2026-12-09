@@ -1,5 +1,5 @@
 // Usage: node test/stress.mjs [baseUrl]
-// 19 bots in one room run 5 rounds at once, racing to claim turns. Checks that every round
+// 19 bots in one room run 6 rounds at once, racing to claim turns. Checks that every round
 // ends correctly: alternating pages, ending on a guess, nobody playing twice, no unexpected errors.
 const B = (process.argv[2] ?? 'http://127.0.0.1:8788').replace(/\/$/, '');
 const W = B.replace(/^http/, 'ws');
@@ -11,12 +11,12 @@ const ok = (name, cond, extra = '') => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const squiggle = () => [{ pts: Array.from({ length: 8 }, (_, i) => [0.1 + i / 12, 0.5 + (i % 2) * 0.1, i * 40]) }];
 const PLAYERS = 19;
-const ROUNDS = 5;
+const ROUNDS = 6;
 const t0 = Date.now();
 
 const { code, hostKey } = await (await fetch(B + '/api/rooms', { method: 'POST' })).json();
 const errors = [];
-const ALLOWED = new Set(['already_claimed', 'round_not_found', 'already_taken_part', 'already_busy']);
+const ALLOWED = new Set(['already_claimed', 'round_not_found', 'already_taken_part', 'already_busy', 'draw_first']);
 const bots = [];
 const results = new Map(); // roundId -> pages (collected by each round host)
 let passes = 0;
@@ -94,6 +94,22 @@ for (let i = 0; i < ROUNDS; i++) {
   await sleep(150);
   bots[i].busy = true;
   bots[i].send({ type: 'start_round' });
+}
+
+// A seventh round must be refused: 19 players allow at most 6 at once.
+{
+  const extra = bots[ROUNDS];
+  let refused = null;
+  const orig = extra.ws.onmessage;
+  extra.ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'error' && m.code === 'cannot_start') refused = m;
+    else orig(e);
+  };
+  extra.send({ type: 'start_round' });
+  await sleep(400);
+  extra.ws.onmessage = orig;
+  ok('a seventh round is refused', refused !== null, refused?.message);
 }
 
 // Wait until every round has resolved (finished, or cancelled with the host's notice).

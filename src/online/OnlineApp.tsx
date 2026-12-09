@@ -360,7 +360,11 @@ export function OnlineApp({ initialCode, onExit }: Props) {
   }
 
   if (stage === 'lobby') {
-    const active = (lobby?.rounds ?? []).filter((r) => r.status === 'active');
+    const mustDraw = (lobby?.rounds ?? []).some((r) => r.needsDrawFirst);
+    const active = (lobby?.rounds ?? [])
+      .filter((r) => r.status === 'active')
+      // When a drawing is owed, show drawings first.
+      .sort((a, b) => (mustDraw ? Number(b.waiting === 'draw') - Number(a.waiting === 'draw') : 0));
     const mine = (lobby?.rounds ?? []).filter((r) => r.mine);
     const finishedUnseen = mine.filter((r) => r.unseen);
     const sharedWithMe = (lobby?.rounds ?? []).filter((r) => r.status === 'finished' && !r.mine);
@@ -412,6 +416,11 @@ export function OnlineApp({ initialCode, onExit }: Props) {
 
         <section className="card">
           <h2>Open turns</h2>
+          {lobby && (
+            <p className="seq left">
+              Rounds in play: {active.length} of {lobby.maxRounds} at a time
+            </p>
+          )}
           {active.length === 0 ? (
             <p className="seq">No rounds yet. Start one and write a phrase.</p>
           ) : (
@@ -428,6 +437,8 @@ export function OnlineApp({ initialCode, onExit }: Props) {
                     <button className="btn small claim" onClick={() => claim(r)}>
                       Claim
                     </button>
+                  ) : r.needsDrawFirst ? (
+                    <span className="badge busy">Take a drawing first</span>
                   ) : (
                     r.taken && !r.mine && <span className="badge off">You took part</span>
                   )}
