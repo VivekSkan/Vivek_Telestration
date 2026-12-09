@@ -6,7 +6,7 @@ import { strokesToBlob } from '../lib/render';
 import type { Contribution, Round } from '../lib/types';
 import { RoomClient, createRoom, roomExists, type ConnState } from './client';
 import { OnlineTurn } from './OnlineTurn';
-import { MAX_PLAYERS, type RoundView, type ServerMsg, type Settings, type Stroke, type TurnInfo } from './protocol';
+import { MAX_PLAYERS, type RoundView, type ServerMsg, type Settings, type ShareLevel, type Stroke, type TurnInfo } from './protocol';
 import { clearSession, loadName, loadSession, saveName, saveSession, type OnlineSession } from './session';
 
 interface Props {
@@ -24,6 +24,35 @@ const END_TEXT: Record<string, string> = {
   not_enough_players: 'Not enough players are left to continue, so your round has ended. It is ready to reveal.',
   host_ended: 'You ended your round. It is ready to reveal.',
 };
+
+const LEVELS: { id: ShareLevel; label: string }[] = [
+  { id: 'me', label: 'Only me' },
+  { id: 'players', label: 'Players in this round' },
+  { id: 'lobby', label: 'Whole lobby' },
+];
+const RANK: Record<ShareLevel, number> = { me: 0, players: 1, lobby: 2 };
+
+/** Who may watch a finished round. A reveal can be shared more widely, never taken back. */
+function ShareChips({ round, onShare }: { round: RoundView; onShare: (level: ShareLevel) => void }) {
+  return (
+    <div className="share">
+      <p className="share-label">Who can watch</p>
+      <div className="chips">
+        {LEVELS.map((l) => (
+          <button
+            key={l.id}
+            className={`chip ${round.share === l.id ? 'on' : ''}`}
+            aria-pressed={round.share === l.id}
+            disabled={RANK[l.id] < RANK[round.share]}
+            onClick={() => onShare(l.id)}
+          >
+            {l.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function roundStatus(r: RoundView): string {
   if (r.waiting === 'write') return `${r.hostName} is writing a phrase`;
@@ -251,6 +280,10 @@ export function OnlineApp({ initialCode, onExit }: Props) {
     send({ type: 'get_round', roundId: r.id });
   };
 
+  const share = (r: RoundView, level: ShareLevel) => send({ type: 'share_round', roundId: r.id, level });
+
+  const watch = (r: RoundView) => send({ type: 'get_round', roundId: r.id });
+
   const changeSettings = (patch: Partial<Settings>) => {
     if (lobby) send({ type: 'set_settings', settings: { ...lobby.settings, ...patch } });
   };
@@ -260,7 +293,7 @@ export function OnlineApp({ initialCode, onExit }: Props) {
   const isRoomHost = !!meId && lobby?.hostId === meId;
   const link = `${location.origin}${import.meta.env.BASE_URL}#join=${roomCode}`;
 
-  const share = async () => {
+  const shareInvite = async () => {
     try {
       if (navigator.share) await navigator.share({ title: 'Vivek_Telestrations', text: `Join my game with code ${roomCode}`, url: link });
       else {
@@ -322,6 +355,7 @@ export function OnlineApp({ initialCode, onExit }: Props) {
     const active = (lobby?.rounds ?? []).filter((r) => r.status === 'active');
     const mine = (lobby?.rounds ?? []).filter((r) => r.mine);
     const finishedUnseen = mine.filter((r) => r.unseen);
+    const sharedWithMe = (lobby?.rounds ?? []).filter((r) => r.status === 'finished' && !r.mine);
     const endTarget = confirmEnd ? lobby?.rounds.find((r) => r.id === confirmEnd) : undefined;
 
     return (
@@ -339,6 +373,7 @@ export function OnlineApp({ initialCode, onExit }: Props) {
             <button className="btn primary" onClick={() => showReveal(r)}>
               Reveal
             </button>
+            <ShareChips round={r} onShare={(level) => share(r, level)} />
             <button className="link dark" onClick={() => send({ type: 'ack_round', roundId: r.id })}>
               Dismiss
             </button>
@@ -354,7 +389,7 @@ export function OnlineApp({ initialCode, onExit }: Props) {
           <p className="code-big" aria-label={`Room code ${roomCode.split('').join(' ')}`}>
             {roomCode}
           </p>
-          <button className="btn primary" onClick={share}>
+          <button className="btn primary" onClick={shareInvite}>
             {copied ? 'Link copied' : 'Share invite'}
           </button>
         </section>
@@ -415,6 +450,28 @@ export function OnlineApp({ initialCode, onExit }: Props) {
                       Reveal
                     </button>
                   )}
+                  {r.status === 'finished' && <ShareChips round={r} onShare={(level) => share(r, level)} />}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {sharedWithMe.length > 0 && (
+          <section className="card">
+            <h2>Shared reveals</h2>
+            <ul className="round-list">
+              {sharedWithMe.map((r) => (
+                <li key={r.id}>
+                  <div>
+                    <strong>{r.hostName}'s round</strong>
+                    <small>
+                      {r.pages} {r.pages === 1 ? 'page' : 'pages'}
+                    </small>
+                  </div>
+                  <button className="btn small claim" onClick={() => watch(r)}>
+                    Watch
+                  </button>
                 </li>
               ))}
             </ul>

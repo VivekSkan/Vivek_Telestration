@@ -191,6 +191,32 @@ async function startAndWrite(host) {
   ok('other players cannot read an unshared round', (await Bn.next((m) => m.type === 'error'))?.code === 'forbidden');
   A.send({ type: 'ack_round', roundId: id2 });
   ok('host acknowledging clears the unseen flag', (await A.state((l) => l.rounds[0]?.unseen !== true)) !== null);
+
+  // Sharing: only me -> players in this round -> whole lobby; never narrower
+  ok('unshared round is invisible to others', L1.lobby().rounds.every((x) => x.id !== id2));
+  L1.flush();
+  L1.send({ type: 'share_round', roundId: id2, level: 'lobby' });
+  ok('only the round host can share', (await L1.next((m) => m.type === 'error'))?.code === 'forbidden');
+  A.flush();
+  A.send({ type: 'share_round', roundId: id2, level: 'players' });
+  const seenByDrawer = await L1.state((l) => l.rounds.some((x) => x.id === id2 && x.status === 'finished'));
+  ok('sharing with players shows it to people who contributed', !!seenByDrawer && seenByDrawer.rounds[0].mine === false);
+  ok('a player who only passed cannot see it yet', W1.lobby().rounds.every((x) => x.id !== id2));
+  W1.flush();
+  W1.send({ type: 'get_round', roundId: id2 });
+  ok('and cannot read it', (await W1.next((m) => m.type === 'error'))?.code === 'forbidden');
+  L1.flush();
+  L1.send({ type: 'get_round', roundId: id2 });
+  const lpages = await L1.next((m) => m.type === 'round_pages');
+  ok('a contributor can read the shared round', lpages?.pages.length === 3);
+  A.send({ type: 'share_round', roundId: id2, level: 'lobby' });
+  ok('sharing with the lobby shows it to everyone', (await W1.state((l) => l.rounds.some((x) => x.id === id2))) !== null);
+  W1.flush();
+  W1.send({ type: 'get_round', roundId: id2 });
+  ok('then the passer can read it too', (await W1.next((m) => m.type === 'round_pages'))?.pages.length === 3);
+  A.flush();
+  A.send({ type: 'share_round', roundId: id2, level: 'me' });
+  ok('a reveal cannot be taken back', (await A.next((m) => m.type === 'error'))?.code === 'cannot_narrow');
   closeAll(r);
 }
 

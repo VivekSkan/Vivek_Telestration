@@ -30,6 +30,7 @@ export type ClientMsg =
   | { type: 'end_round'; roundId: string }
   | { type: 'ack_round'; roundId: string }
   | { type: 'get_round'; roundId: string }
+  | { type: 'share_round'; roundId: string; level: ShareLevel }
   | { type: 'leave' };
 
 export interface PlayerView {
@@ -57,11 +58,15 @@ export interface RoundView {
   /** True if this viewer has already taken part in the round. */
   taken: boolean;
   mine: boolean;
+  /** Who may watch the finished round. */
+  share: ShareLevel;
   /** Finished rounds only. */
   reason?: EndReason;
   /** Host only: true until the host has seen that the round ended. */
   unseen?: boolean;
 }
+
+export type ShareLevel = 'me' | 'players' | 'lobby';
 
 export type EndReason = 'host_ended' | 'everyone_played' | 'not_enough_players';
 

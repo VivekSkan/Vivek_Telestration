@@ -290,10 +290,15 @@ p { margin: 0; line-height: 1.4; }
 
 /* ---------- online rounds ---------- */
 .round-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
-.round-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0.75rem; background: #eef1f9; border-radius: 12px; }
+.round-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0.75rem; background: #eef1f9; border-radius: 12px; }
 .round-list small { display: block; font-weight: 600; opacity: 0.7; }
 .btn.small.claim { background: var(--blue); color: #fff; }
 .badge.busy { background: #ffe9b0; color: #6b4a00; }
 .notice-bar { align-self: stretch; border: 0; border-radius: 14px; padding: 0.8rem 1rem; background: var(--paper); color: var(--ink); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
 .ready-card { border: 3px solid var(--mint); }
 .link.dark { color: var(--blue); justify-self: start; }
+
+.share { flex-basis: 100%; }
+.share-label { font-size: 0.85rem; font-weight: 700; opacity: 0.7; margin: 0.1rem 0 0.35rem; }
+.share .chip { min-height: 40px; font-size: 0.9rem; padding: 0 0.9rem; background: #dfe4f3; }
+.share .chip.on { background: var(--blue); color: #fff; }

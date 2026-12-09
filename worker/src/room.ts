@@ -12,6 +12,7 @@ import {
   type PlayerView,
   type RoundPage,
   type RoundView,
+  type ShareLevel,
   type ServerMsg,
   type Settings,
   type Stroke,
@@ -54,6 +55,7 @@ interface RoundRow {
   ended_at: number | null;
   ended_reason: EndReason | null;
   host_seen: number;
+  share: ShareLevel;
   next_idx: number;
   claim_player: string | null;
   claim_name: string | null;
@@ -138,13 +140,18 @@ export class Room extends DurableObject<RoomEnv> {
       sql.exec(
         `CREATE TABLE IF NOT EXISTS rounds (
           id TEXT PRIMARY KEY, host_id TEXT NOT NULL, host_name TEXT NOT NULL, status TEXT NOT NULL,
-          created_at INTEGER NOT NULL, ended_at INTEGER, ended_reason TEXT, host_seen INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL, ended_at INTEGER, ended_reason TEXT, host_seen INTEGER NOT NULL DEFAULT 0, share TEXT NOT NULL DEFAULT 'me',
           next_idx INTEGER NOT NULL DEFAULT 0, claim_player TEXT, claim_name TEXT, phase TEXT, deadline INTEGER,
           restarts INTEGER NOT NULL DEFAULT 0, work_started INTEGER)`,
       );
       sql.exec(
         'CREATE TABLE IF NOT EXISTS pages (round_id TEXT NOT NULL, idx INTEGER NOT NULL, player_id TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, strokes TEXT NOT NULL, submitted_at INTEGER NOT NULL, PRIMARY KEY (round_id, idx))',
       );
+      try {
+        sql.exec("ALTER TABLE rounds ADD COLUMN share TEXT NOT NULL DEFAULT 'me'");
+      } catch {
+        /* column already exists */
+      }
       sql.exec('CREATE TABLE IF NOT EXISTS participation (round_id TEXT NOT NULL, player_id TEXT NOT NULL, PRIMARY KEY (round_id, player_id))');
     });
   }
@@ -205,6 +212,15 @@ export class Room extends DurableObject<RoomEnv> {
   }
   private markTookPart(roundId: string, playerId: string) {
     this.run('INSERT OR IGNORE INTO participation (round_id, player_id) VALUES (?, ?)', roundId, playerId);
+  }
+
+  /** The round host always can. Others only once the host has shared it with them. */
+  private canView(r: RoundRow, playerId: string): boolean {
+    if (r.status !== 'finished') return false;
+    if (r.host_id === playerId) return true;
+    if (r.share === 'lobby') return true;
+    if (r.share === 'players') return this.pages(r.id).some((p) => p.player_id === playerId);
+    return false;
   }
 
   // ---------- sockets ----------
@@ -268,7 +284,7 @@ export class Room extends DurableObject<RoomEnv> {
     const rounds: RoundView[] = [];
     for (const r of allRounds) {
       const mine = r.host_id === playerId;
-      if (r.status === 'finished' && !mine) continue;
+      if (r.status === 'finished' && !this.canView(r, playerId)) continue;
       const active = r.status === 'active';
       const taken = this.tookPart(r.id, playerId);
       rounds.push({
@@ -282,6 +298,7 @@ export class Room extends DurableObject<RoomEnv> {
         claimable: active && r.next_idx > 0 && !r.claim_player && !taken && !iHaveClaim,
         taken,
         mine,
+        share: r.share,
         reason: r.ended_reason ?? undefined,
         unseen: mine && r.status === 'finished' && r.host_seen === 0 ? true : undefined,
       });
@@ -528,6 +545,9 @@ export class Room extends DurableObject<RoomEnv> {
         case 'get_round':
           this.handleGetRound(ws, me, msg.roundId);
           break;
+        case 'share_round':
+          this.handleShare(ws, me, msg.roundId, msg.level);
+          break;
         case 'leave':
           this.handleLeave(ws, me);
           break;
@@ -725,9 +745,20 @@ export class Room extends DurableObject<RoomEnv> {
   private handleGetRound(ws: WebSocket, me: string, roundId: unknown) {
     const r = typeof roundId === 'string' ? this.round(roundId) : undefined;
     if (!r || r.status !== 'finished') return this.error(ws, 'round_not_found', 'That round is not available.');
-    if (r.host_id !== me) return this.error(ws, 'forbidden', 'This reveal has not been shared with you.');
+    if (!this.canView(r, me)) return this.error(ws, 'forbidden', 'This reveal has not been shared with you.');
     const pages: RoundPage[] = this.pages(r.id).map((p) => ({ idx: p.idx, type: p.type, name: p.name, strokes: JSON.parse(p.strokes) as Stroke[] }));
     this.send(ws, { type: 'round_pages', roundId: r.id, reason: r.ended_reason ?? 'host_ended', pages });
+  }
+
+  private handleShare(ws: WebSocket, me: string, roundId: unknown, level: unknown) {
+    const r = typeof roundId === 'string' ? this.round(roundId) : undefined;
+    if (!r || r.status !== 'finished') return this.error(ws, 'round_not_found', 'That round is not available.');
+    if (r.host_id !== me) return this.error(ws, 'forbidden', 'Only the round host can share a reveal.');
+    const rank: Record<string, number> = { me: 0, players: 1, lobby: 2 };
+    if (typeof level !== 'string' || !(level in rank)) return this.error(ws, 'bad_level', 'Choose who can watch.');
+    if (rank[level] < rank[r.share]) return this.error(ws, 'cannot_narrow', 'A reveal can be shared more widely, but not taken back.');
+    this.run('UPDATE rounds SET share = ? WHERE id = ?', level, r.id);
+    this.broadcastLobby();
   }
 
   private handleLeave(ws: WebSocket, me: string) {
