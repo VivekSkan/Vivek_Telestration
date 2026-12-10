@@ -13,6 +13,8 @@ export interface Env {
   IDLE_SECS?: string;
   HOST_AWAY_SECS?: string;
   NUDGE_SECS?: string;
+  PLAYERS_PER_ROUND?: string;
+  MAX_ACTIVE_ROUNDS?: string;
 }
 
 const CODE_RE = /^\d{5}$/;

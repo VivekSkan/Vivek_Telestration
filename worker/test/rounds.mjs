@@ -303,29 +303,45 @@ async function startAndWrite(host) {
   closeAll(r);
 }
 
-// ---------------------------------------------------------------- active-round cap by room size
+// ---------------------------------------------------------------- active-round cap by room size, and the host's setting
 {
   const names = (n) => Array.from({ length: n }, (_, i) => `P${i + 1}`);
-  const small = await newRoom(names(4));
-  ok('a 4-player room allows 1 active round', small[0].lobby().maxRounds === 1);
+  const small = await newRoom(names(3));
+  ok('a 3-player room allows 1 active round', small[0].lobby().maxRounds === 1);
   await startAndWrite(small[0]);
   small[1].flush();
   small[1].send({ type: 'start_round' });
   const e1 = await small[1].next((m) => m.type === 'error');
-  ok('a second round is refused in a 4-player room', e1?.code === 'cannot_start' && e1.message.includes('1 active round'), e1?.message);
+  ok('a second round is refused in a 3-player room', e1?.code === 'cannot_start' && e1.message.includes('1 active round'), e1?.message);
   closeAll(small);
 
-  const mid = await newRoom(names(7));
-  ok('a 7-player room allows 2 active rounds', mid[0].lobby().maxRounds === 2);
+  const mid = await newRoom(names(5));
+  ok('a 5-player room allows 2 active rounds (one per 2 players)', mid[0].lobby().maxRounds === 2 && mid[0].lobby().roundsCeiling === 6);
   await startAndWrite(mid[0]);
   await startAndWrite(mid[1]);
   mid[2].flush();
   mid[2].send({ type: 'start_round' });
-  ok('a third round is refused with 7 players', (await mid[2].next((m) => m.type === 'error'))?.code === 'cannot_start');
+  ok('a third round is refused with 5 players', (await mid[2].next((m) => m.type === 'error'))?.code === 'cannot_start');
+  // The room host can raise it, lower it, or go back to automatic
+  const base = mid[0].lobby().settings;
+  mid[0].flush();
+  mid[0].send({ type: 'set_settings', settings: { ...base, roundsAtOnce: 3 } });
+  ok('the host can raise the limit', (await mid[2].state((l) => l.maxRounds === 3)) !== null);
+  mid[0].send({ type: 'set_settings', settings: { ...base, roundsAtOnce: 7 } });
+  ok('a limit above the maximum is refused', (await mid[0].next((m) => m.type === 'error'))?.code === 'bad_settings');
+  mid[0].send({ type: 'set_settings', settings: { ...base, roundsAtOnce: 0 } });
+  ok('a limit below 1 is refused', (await mid[0].next((m) => m.type === 'error'))?.code === 'bad_settings');
+  mid[3].flush();
+  mid[3].send({ type: 'set_settings', settings: { ...base, roundsAtOnce: 1 } });
+  ok('only the room host can change the limit', (await mid[3].next((m) => m.type === 'error'))?.code === 'forbidden');
+  await startAndWrite(mid[2]);
+  ok('a third round can start once the limit is raised', mid[2].lobby().rounds.filter((r) => r.status === 'active').length === 3);
+  mid[0].send({ type: 'set_settings', settings: { ...base, roundsAtOnce: null } });
+  ok('the host can go back to automatic', (await mid[3].state((l) => l.maxRounds === 2 && l.settings.roundsAtOnce === null)) !== null);
   closeAll(mid);
 
   const big = await newRoom(names(19));
-  ok('a 19-player room allows 6 active rounds', big[0].lobby().maxRounds === 6);
+  ok('a 19-player room allows at most 6 active rounds', big[0].lobby().maxRounds === 6);
   for (let i = 0; i < 6; i++) await startAndWrite(big[i]);
   big[6].flush();
   big[6].send({ type: 'start_round' });
@@ -347,7 +363,7 @@ async function startAndWrite(host) {
     c.send({ type: 'submit', strokes: squiggle() });
     await c.next((m) => m.type === 'turn_ended');
   };
-  ok('a 9-player room allows 3 active rounds', A.lobby().maxRounds === 3);
+  ok('a 9-player room allows 4 active rounds', A.lobby().maxRounds === 4);
   const r1 = await startAndWrite(A);
   const r2 = await startAndWrite(C);
   const l1 = await A.state((l) => l.rounds.length === 2 && l.canStart !== null);

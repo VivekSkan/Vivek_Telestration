@@ -4,7 +4,6 @@ import {
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
   MIN_PLAYERS_TO_START,
-  maxActiveRounds,
   type ClientMsg,
   type EndReason,
   type Kind,
@@ -45,6 +44,10 @@ export interface RoomEnv {
   HOST_AWAY_SECS?: string;
   /** Seconds an open turn may sit unclaimed before the round host is nudged (default 5 minutes). */
   NUDGE_SECS?: string;
+  /** Automatic round limit: one active round per this many players (default 2). */
+  PLAYERS_PER_ROUND?: string;
+  /** Highest number of rounds that can be active at once (default 6). */
+  MAX_ACTIVE_ROUNDS?: string;
 }
 
 type Meta = 'created' | 'lastActive' | 'hostKey' | 'hostId' | 'settings';
@@ -221,6 +224,22 @@ export class Room extends DurableObject<RoomEnv> {
     const p = this.player(playerId);
     return !p || (!connected.has(p.id) && now - p.last_seen >= this.hostAwayMs());
   }
+  private intFromEnv(value: string | undefined, fallback: number): number {
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 1 ? n : fallback;
+  }
+  /** The most rounds the room can ever run at once. */
+  private roundsCeiling(): number {
+    return this.intFromEnv(this.env.MAX_ACTIVE_ROUNDS, 6);
+  }
+  /** How many rounds may be active now: the host's choice, or one per N players. */
+  private roundsCap(): number {
+    const ceiling = this.roundsCeiling();
+    const chosen = this.settings().roundsAtOnce;
+    if (chosen !== null && Number.isInteger(chosen)) return Math.min(ceiling, Math.max(1, chosen));
+    const perRound = this.intFromEnv(this.env.PLAYERS_PER_ROUND, 2);
+    return Math.min(ceiling, Math.max(1, Math.floor(this.players().length / perRound)));
+  }
   private minSecs(): number {
     const n = Number(this.env.MIN_SECS);
     return Number.isFinite(n) && n >= 1 ? n : 5;
@@ -326,8 +345,11 @@ export class Room extends DurableObject<RoomEnv> {
     const count = this.players().length;
     if (count < MIN_PLAYERS_TO_START) return `At least ${MIN_PLAYERS_TO_START} players are needed to start a round.`;
     if (this.claimOf(playerId)) return 'Finish your current turn first.';
-    const cap = maxActiveRounds(count);
-    if (this.activeRounds().length >= cap) return `With ${count} players, the room can have ${cap} active ${cap === 1 ? 'round' : 'rounds'} at a time.`;
+    const cap = this.roundsCap();
+    if (this.activeRounds().length >= cap) {
+      const noun = cap === 1 ? 'round' : 'rounds';
+      return this.settings().roundsAtOnce !== null ? `The room is limited to ${cap} active ${noun} at a time.` : `With ${count} players, the room can have ${cap} active ${noun} at a time.`;
+    }
     if (this.mustDrawFirst(playerId)) return 'A drawing is waiting. Take it first.';
     return null;
   }
@@ -374,7 +396,7 @@ export class Room extends DurableObject<RoomEnv> {
         unseen: mine && r.status === 'finished' && r.host_seen === 0 ? true : undefined,
       });
     }
-    return { type: 'lobby', players, hostId, settings: this.settings(), rounds, canStart: this.canStartReason(playerId), maxRounds: maxActiveRounds(this.players().length) };
+    return { type: 'lobby', players, hostId, settings: this.settings(), rounds, canStart: this.canStartReason(playerId), maxRounds: this.roundsCap(), roundsCeiling: this.roundsCeiling() };
   }
 
   private broadcastLobby() {
@@ -737,6 +759,13 @@ export class Room extends DurableObject<RoomEnv> {
         return this.error(ws, 'bad_settings', `Timers must be whole seconds from ${min} to 300.`);
       }
       next[k] = v;
+    }
+    if (s && 'roundsAtOnce' in s && s.roundsAtOnce !== undefined) {
+      const v = s.roundsAtOnce;
+      if (v !== null && (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > this.roundsCeiling())) {
+        return this.error(ws, 'bad_settings', `Rounds at once must be from 1 to ${this.roundsCeiling()}.`);
+      }
+      next.roundsAtOnce = v;
     }
     this.setMeta('settings', JSON.stringify(next));
     this.broadcastLobby();

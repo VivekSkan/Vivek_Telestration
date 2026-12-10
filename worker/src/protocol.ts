@@ -14,8 +14,10 @@ export interface Settings {
   drawSecs: number;
   guessSecs: number;
   reviewSecs: number;
+  /** How many rounds may be active at once. null means automatic, based on the number of players. */
+  roundsAtOnce: number | null;
 }
-export const DEFAULT_SETTINGS: Settings = { writeSecs: 30, drawSecs: 40, guessSecs: 30, reviewSecs: 30 };
+export const DEFAULT_SETTINGS: Settings = { writeSecs: 30, drawSecs: 40, guessSecs: 30, reviewSecs: 30, roundsAtOnce: null };
 
 export type ClientMsg =
   | { type: 'ping' }
@@ -102,7 +104,7 @@ export type ServerMsg =
   | { type: 'hello' }
   | { type: 'pong' }
   | { type: 'joined'; you: { id: string; token: string; name: string; isHost: boolean } }
-  | { type: 'lobby'; players: PlayerView[]; hostId: string | null; settings: Settings; rounds: RoundView[]; canStart: string | null; maxRounds: number }
+  | { type: 'lobby'; players: PlayerView[]; hostId: string | null; settings: Settings; rounds: RoundView[]; canStart: string | null; maxRounds: number; roundsCeiling: number }
   | { type: 'left' }
   | { type: 'removed' }
   | { type: 'turn'; turn: TurnInfo }
@@ -115,6 +117,3 @@ export type ServerMsg =
 export const MAX_PLAYERS = 19;
 export const MAX_NAME_LENGTH = 24;
 export const MIN_PLAYERS_TO_START = 3;
-/** One active round per 3 players, at least 1 and at most 6. Smaller rooms play fewer rounds at once. */
-export const MAX_ROUNDS_CAP = 6;
-export const maxActiveRounds = (players: number): number => Math.min(MAX_ROUNDS_CAP, Math.max(1, Math.floor(players / 3)));

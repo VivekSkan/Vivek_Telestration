@@ -6,6 +6,11 @@ compatibility_date = "2025-06-01"
 [vars]
 ALLOWED_ORIGINS = "https://vivekskan.github.io"
 
+# How many rounds can run at once. Automatic limit: one round per PLAYERS_PER_ROUND players, never more than MAX_ACTIVE_ROUNDS.
+# The room host can also choose a number in the lobby (up to MAX_ACTIVE_ROUNDS).
+PLAYERS_PER_ROUND = "2"
+MAX_ACTIVE_ROUNDS = "6"
+
 # One Durable Object per game room. SQLite-backed, which is what the free plan supports.
 [[durable_objects.bindings]]
 name = "ROOMS"

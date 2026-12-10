@@ -544,11 +544,20 @@ export function OnlineApp({ initialCode, onExit }: Props) {
 
         {isRoomHost && lobby && (
           <section className="card">
-            <h2>Timers (room host)</h2>
+            <h2>Room settings (host)</h2>
             <Stepper label="Write" value={lobby.settings.writeSecs} unit="s" step={5} min={5} max={300} onChange={(v) => changeSettings({ writeSecs: v })} />
             <Stepper label="Draw" value={lobby.settings.drawSecs} unit="s" step={5} min={5} max={300} onChange={(v) => changeSettings({ drawSecs: v })} />
             <Stepper label="Guess" value={lobby.settings.guessSecs} unit="s" step={5} min={5} max={300} onChange={(v) => changeSettings({ guessSecs: v })} />
             <Stepper label="Review" value={lobby.settings.reviewSecs} unit="s" step={5} min={5} max={300} onChange={(v) => changeSettings({ reviewSecs: v })} />
+            <Stepper label="Rounds at once" value={lobby.maxRounds} step={1} min={1} max={lobby.roundsCeiling} onChange={(v) => changeSettings({ roundsAtOnce: v })} />
+            <p className="seq left">
+              {lobby.settings.roundsAtOnce === null ? 'Rounds at once is automatic: about one per 2 players.' : 'Rounds at once is set by you.'}{' '}
+              {lobby.settings.roundsAtOnce !== null && (
+                <button className="link dark" onClick={() => changeSettings({ roundsAtOnce: null })}>
+                  Use automatic
+                </button>
+              )}
+            </p>
           </section>
         )}
 
