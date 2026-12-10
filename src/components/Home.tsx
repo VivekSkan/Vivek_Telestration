@@ -73,7 +73,6 @@ export function Home({ prefs, rounds, hasGame, updateReady, onUpdate, onPrefs, o
       <header className="brand">
         <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="" width={84} height={84} />
         <h1>Vivek_Telestrations</h1>
-        <p>Pass one device around. Write, draw, guess, then watch it fall apart.</p>
       </header>
 
       <section className="card online-card">
@@ -88,6 +87,7 @@ export function Home({ prefs, rounds, hasGame, updateReady, onUpdate, onPrefs, o
 
       <section className="card">
         <h2>Play on one device</h2>
+        <p className="card-sub">Pass one device around. Write, draw, guess, then watch it fall apart.</p>
         <Stepper
           label="Players this round"
           value={prefs.roundSize}

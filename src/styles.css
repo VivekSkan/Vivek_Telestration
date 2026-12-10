@@ -307,3 +307,5 @@ p { margin: 0; line-height: 1.4; }
 .round-list .btn.small + .btn.small { margin-left: 0.4rem; }
 
 .seq.left { text-align: left; }
+
+.card-sub { font-size: 0.9rem; opacity: 0.75; margin-top: -0.5rem; }
